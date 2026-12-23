@@ -81,7 +81,7 @@ fn desktop() -> Vec<Game> {
         let launcher = ["Steam", "Lutris", "Heroic", "RetroArch", "Bottles", "ProtonUp", "Prism"]
             .iter().any(|x| title.starts_with(x));
         if !get("Categories=").split(';').any(|c| c == "Game") || get("NoDisplay=") == "true"
-            || exec.contains("steam://") || launcher || title.is_empty()
+            || exec.contains("steam://") || title == "CouchPlay" || launcher || title.is_empty()
             || out.iter().any(|g| g.title == title)
         {
             continue;

@@ -33,7 +33,7 @@ fn pixels(img: image::DynamicImage) -> Pixels {
 
 fn key(g: &Game, kind: &str) -> String {
     let safe: String = g.id.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-    format!("{}-{safe}-{kind}", g.source)
+    format!("{}-{safe}-{kind}-v2", g.source)
 }
 
 /// Steam's own artwork cache; newer games keep files in hashed subfolders.
@@ -68,7 +68,7 @@ fn store_asset(g: &Game, kind: &str) -> Option<Vec<u8>> {
         .timeout(std::time::Duration::from_secs(15))
         .call().ok()?.into_json().ok()?;
     let a = &v["response"]["store_items"][0]["assets"];
-    let file = a[kind].as_str().or_else(|| a["header"].as_str())?;
+    let file = a[kind].as_str()?;
     let path = a["asset_url_format"].as_str()?.replace("${FILENAME}", file);
     fetch(&format!("https://shared.steamstatic.com/store_item_assets/{path}"), &key(g, kind))
 }
@@ -103,6 +103,7 @@ fn art(g: &Game, hero: bool) -> Option<Vec<u8>> {
         .or_else(|| fetch(&url, &key(g, file.trim_end_matches(".jpg"))))
         .or_else(|| store_asset(g, big.trim_end_matches("_2x")))
         .or_else(|| local(g, "header.jpg"))
+        .or_else(|| store_asset(g, "header"))
 }
 
 /// Lanczos keeps edges clean when shrinking; never enlarge here.
@@ -114,16 +115,16 @@ fn fit(img: image::DynamicImage, w: u32, h: u32) -> image::DynamicImage {
     }
 }
 
-pub fn cover(g: &Game, square: bool) -> Option<Pixels> {
+pub fn cover(g: &Game, square: bool, width: u32) -> Option<Pixels> {
     let img = image::load_from_memory(&art(g, false)?).ok()?;
-    let img = fit(img, 512, 768);
-    // Crop here so the UI draws the picture close to its real size.
+    // Crop first, then size to the pixels the card really covers on screen.
     let side = img.width().min(img.height());
-    Some(pixels(if square {
+    let img = if square {
         img.crop_imm((img.width() - side) / 2, (img.height() - side) / 2, side, side)
     } else {
         img
-    }))
+    };
+    Some(pixels(fit(img, width, width * 3 / 2)))
 }
 
 pub fn wallpaper(g: &Game, blur: f32) -> Option<Pixels> {

@@ -20,6 +20,20 @@ pub fn play(notes: &[f32]) {
         sink.detach();
     });
 }
-pub fn tick() { play(&[660.0]) }
+/// The card and menu movement click.
+pub fn tick() {
+    let volume = crate::settings::num("volume") / 100.0;
+    if volume <= 0.0 {
+        return;
+    }
+    OUT.with(|out| {
+        let Some(sink) = out.as_ref().and_then(|o| Sink::try_new(&o.1).ok()) else { return };
+        let file = std::io::Cursor::new(include_bytes!("../assets/move.mp3").as_slice());
+        if let Ok(sound) = rodio::Decoder::new(file) {
+            sink.append(sound.amplify(volume));
+            sink.detach();
+        }
+    });
+}
 pub fn confirm() { play(&[660.0, 990.0]) }
 pub fn back() { play(&[660.0, 440.0]) }

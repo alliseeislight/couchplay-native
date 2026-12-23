@@ -161,6 +161,14 @@ fn changed(app: &App, key: &str) {
     match key {
         "shape" | "sort" => reload(app),
         "blur_px" => focus(app),
+        "card_size" | "fullscreen" => {
+            // Old pictures stay up until the sharper ones arrive.
+            STATE.with_borrow_mut(|s| {
+                s.requested.clear();
+                s.library += 1;
+            });
+            load_covers(app);
+        }
         _ => {}
     }
 }
@@ -230,10 +238,14 @@ fn load_covers(app: &App) {
         return;
     }
     let square = settings::value("shape") == "Square";
+    // Physical width of the selected card, so scaled displays stay sharp.
+    let screen = app.window().size().width.max(1920) as f32;
+    let factor = if square { 0.87 } else { 0.8 };
+    let width = (1.4 * settings::num("card_size") * screen / 1280.0 * factor * 1.28).ceil() as u32;
     let weak = app.as_weak();
     thread::spawn(move || {
         for (i, g) in wanted {
-            let Some(px) = art::cover(&g, square) else { continue };
+            let Some(px) = art::cover(&g, square, width) else { continue };
             let _ = weak.upgrade_in_event_loop(move |app| {
                 if STATE.with_borrow(|s| s.library) != library {
                     return;
