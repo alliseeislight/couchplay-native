@@ -112,3 +112,26 @@ pub fn trophies(appid: &str) -> Option<Trophies> {
         list,
     })
 }
+
+/// Finds the Steam app with exactly this name, ignoring case and punctuation.
+pub fn find_app(title: &str) -> Option<String> {
+    let plain = |s: &str| s.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    let v: Value = ureq::get("https://store.steampowered.com/api/storesearch/")
+        .query("term", title).query("l", "english").query("cc", "US")
+        .timeout(std::time::Duration::from_secs(15))
+        .call().ok()?.into_json().ok()?;
+    v["items"].as_array()?.iter()
+        .find(|i| i["name"].as_str().is_some_and(|n| plain(n) == plain(title)))
+        .and_then(|i| i["id"].as_u64())
+        .map(|i| i.to_string())
+}
+
+/// Release date and genre from the public store page.
+pub fn store_info(appid: &str) -> Option<(String, String)> {
+    let v: Value = ureq::get("https://store.steampowered.com/api/appdetails")
+        .query("appids", appid).query("l", "english")
+        .timeout(std::time::Duration::from_secs(15))
+        .call().ok()?.into_json().ok()?;
+    let d = &v[appid]["data"];
+    Some((d["release_date"]["date"].as_str()?.into(), d["genres"][0]["description"].as_str().unwrap_or("Game").into()))
+}

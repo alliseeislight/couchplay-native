@@ -50,10 +50,12 @@ export component App inherits Window {
     in property <image> trophy-icon;
     in property <image> avatar;
     in property <string> user: "Sign in";
-    in property <string> played;
-    in property <string> progress;
-    in property <string> latest;
     in property <bool> square: true;
+    in property <[Row]> stats;
+    in property <image> cross-icon;
+    in property <image> square-icon;
+    in property <image> triangle-icon;
+    in property <image> options-icon;
     in property <[Row]> entries;
     in property <int> entry;
     in property <int> panel;
@@ -78,7 +80,7 @@ export component App inherits Window {
         opacity: show-a ? 1 : 0; animate opacity { duration: speed * 2.5; } }
     Image { width: 100%; height: 100%; source: wall-b; image-fit: cover;
         opacity: show-a ? 0 : 1; animate opacity { duration: speed * 2.5; } }
-    Rectangle { background: @linear-gradient(180deg, #05070dcc 0%, #05070d33 40%, #05070df2 100%); opacity: dim; }
+    Rectangle { background: @linear-gradient(180deg, #05070d99 0%, #05070d00 30%, #05070d22 65%, #05070df0 100%); opacity: dim; }
 
     keys := FocusScope {
         key-pressed(e) => {
@@ -149,10 +151,11 @@ export component App inherits Window {
 
     if !signing-in: Rectangle {
         property <float> k: root.width / 1280px;
-        property <length> cw: card * k * (square ? 0.68 : 0.8);
-        property <length> bw: cw * 1.3;
+        property <length> cw: card * k * (square ? 0.87 : 0.8);
+        property <length> bw: cw * 1.28;
         property <float> ratio: square ? 1 : 1.5;
         property <length> sy: card-pos == 1 ? 110px : card-pos == 2 ? self.height - bw * ratio - 180px : self.height * 0.54;
+        property <length> left: self.width * 0.098;
         property <length> ty: sy + bw * ratio + 8px;
 
         Image { x: 32px; y: 22px; width: 56px; height: 42px; source: logo; colorize: accent; }
@@ -189,8 +192,8 @@ export component App inherits Window {
 
         for t[i] in root.tiles: Rectangle {
             property <bool> on: i == root.selected;
-            x: 72px + (i - root.selected) * (cw + 12px) + (i > root.selected ? bw - cw : 0px);
-            y: sy;
+            x: left + (i - root.selected) * (cw + 12px * k) + (i > root.selected ? bw - cw : 0px);
+            y: sy + (on ? 0px : (bw - cw) * ratio / 2);
             width: on ? bw : cw;
             height: self.width * ratio;
             background: #1a2030;
@@ -206,16 +209,22 @@ export component App inherits Window {
                 color: white; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
         }
 
-        if show-title: Text { x: 72px; y: ty; width: parent.width - 144px; text: heading;
-            font-size: 28px; color: white; overflow: elide; }
-        for s[i] in [{ l: "Time played", v: played }, { l: "Progress", v: progress }, { l: "Last achievement", v: latest }]:
-            VerticalLayout { x: 72px + i * 130px; y: ty + 52px; width: i == 2 ? 420px : 110px;
-                Text { text: s.l; color: #aeb6c8; font-size: 12px; }
-                Text { text: s.v; color: white; font-size: 20px; overflow: elide; }
-            }
-
-        if show-hints: Text { x: 32px; y: parent.height - 32px; color: #c5cbda; font-size: 13px;
-            text: "Enter/A Play     T/X Achievements     F/Y Friends     S/Start Options"; }
+        if show-title: Text { x: left + bw / 2 - self.width / 2; y: ty + 4px; text: heading;
+            font-size: 21px * k; color: white; }
+        for r[i] in root.stats: VerticalLayout {
+            x: left + i * 130px * k; y: ty + 42px * k; width: i == 2 ? 420px * k : 112px * k;
+            Text { text: r.label; color: #aeb6c8; font-size: 11px * k; }
+            Text { text: r.value; color: white; font-size: 17px * k; overflow: elide; }
+        }
+        if show-hints: HorizontalLayout { x: 32px; y: parent.height - 38px; height: 24px; spacing: 28px;
+            width: self.preferred-width;
+            for h[i] in [{ img: cross-icon, t: "Play" }, { img: square-icon, t: "Achievements" },
+                         { img: triangle-icon, t: "Friends" }, { img: options-icon, t: "Options" }]:
+                HorizontalLayout { spacing: 8px;
+                    Image { width: 22px; height: 22px; source: h.img; colorize: white; }
+                    Text { text: h.t; color: white; font-size: 13px; vertical-alignment: center; }
+                }
+        }
         Text { x: parent.width - self.width - 32px; y: parent.height - 32px; text: status; color: #ffd479; }
     }
 

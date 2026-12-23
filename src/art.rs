@@ -1,4 +1,5 @@
-use crate::{steam, store::{dir, Game}};
+use image::imageops::FilterType;
+use crate::{local, profile, steam, store::{dir, Game}};
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 use std::{fs, io::Read, path::Path};
 
@@ -72,21 +73,61 @@ fn store_asset(g: &Game, kind: &str) -> Option<Vec<u8>> {
     fetch(&format!("https://shared.steamstatic.com/store_item_assets/{path}"), &key(g, kind))
 }
 
-fn art(g: &Game, url: &str, file: &str, kind: &str) -> Option<Vec<u8>> {
-    local(g, file)
-        .or_else(|| fetch(url, &key(g, kind)))
-        .or_else(|| store_asset(g, kind))
+/// Best quality first: your own Steam grid art, then 2x art, then standard.
+fn art(g: &Game, hero: bool) -> Option<Vec<u8>> {
+    let custom: &[&str] = if hero { &["_hero.png", "_hero.jpg"] } else { &["p.png", "p.jpg"] };
+    let own = local::steam_users().iter().find_map(|d| {
+        custom.iter().find_map(|end| fs::read(d.join("grid").join(format!("{}{end}", g.id))).ok())
+    });
+    if own.is_some() {
+        return own;
+    }
+    let found;
+    let g = match g.source.as_str() {
+        "Steam" => g,
+        "itch.io" => return fetch(&g.cover, &key(g, "cover")),
+        _ => {
+            found = steam::game(&profile::find_app(&g.title)?, &g.title, true);
+            &found
+        }
+    };
+    let (file, big, url) = if hero {
+        ("library_hero.jpg", "library_hero_2x", g.hero.clone())
+    } else {
+        ("library_600x900.jpg", "library_capsule_2x", g.cover.clone())
+    };
+    let url_2x = url.replace(".jpg", "_2x.jpg");
+    fetch(&url_2x, &key(g, big))
+        .or_else(|| store_asset(g, big))
+        .or_else(|| local(g, file))
+        .or_else(|| fetch(&url, &key(g, file.trim_end_matches(".jpg"))))
+        .or_else(|| store_asset(g, big.trim_end_matches("_2x")))
         .or_else(|| local(g, "header.jpg"))
 }
 
-pub fn cover(g: &Game) -> Option<Pixels> {
-    let b = art(g, &g.cover, "library_600x900.jpg", "library_capsule")?;
-    Some(pixels(image::load_from_memory(&b).ok()?.thumbnail(400, 600)))
+/// Lanczos keeps edges clean when shrinking; never enlarge here.
+fn fit(img: image::DynamicImage, w: u32, h: u32) -> image::DynamicImage {
+    if img.width() <= w && img.height() <= h {
+        img
+    } else {
+        img.resize(w, h, FilterType::Lanczos3)
+    }
 }
 
-/// Hero art, shrunk and blurred here so the UI never blurs in real time.
+pub fn cover(g: &Game, square: bool) -> Option<Pixels> {
+    let img = image::load_from_memory(&art(g, false)?).ok()?;
+    let img = fit(img, 512, 768);
+    // Crop here so the UI draws the picture close to its real size.
+    let side = img.width().min(img.height());
+    Some(pixels(if square {
+        img.crop_imm((img.width() - side) / 2, (img.height() - side) / 2, side, side)
+    } else {
+        img
+    }))
+}
+
 pub fn wallpaper(g: &Game, blur: f32) -> Option<Pixels> {
-    let b = art(g, &g.hero, "library_hero.jpg", "library_hero")?;
-    let img = image::load_from_memory(&b).ok()?.thumbnail(1280, 1280);
-    Some(pixels(if blur > 0.0 { img.blur(blur) } else { img }))
+    let img = image::load_from_memory(&art(g, true)?).ok()?;
+    let img = fit(img, 3840, 2160);
+    Some(pixels(if blur > 0.0 { fit(img, 1600, 1600).blur(blur) } else { img }))
 }

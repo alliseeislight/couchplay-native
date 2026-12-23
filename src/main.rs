@@ -1,5 +1,6 @@
 mod art;
 mod itch;
+mod local;
 mod profile;
 mod settings;
 mod steam;
@@ -36,8 +37,19 @@ thread_local! {
 }
 
 pub fn open(url: &str) -> Result<(), String> {
-    Command::new("xdg-open")
-        .arg(url)
+    let mut command = match url.strip_prefix("desktop:") {
+        Some(path) => {
+            let mut c = Command::new("gio");
+            c.arg("launch").arg(path);
+            c
+        }
+        None => {
+            let mut c = Command::new("xdg-open");
+            c.arg(url);
+            c
+        }
+    };
+    command
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
@@ -119,7 +131,7 @@ fn nav(app: &App, x: i32, y: i32) {
         settings::cycle(key, x);
     }
     apply(app);
-    if x != 0 && rows(tab)[row] == "blur" {
+    if x != 0 && ["blur", "shape"].contains(&rows(tab)[row]) {
         render(app);
     }
 }
@@ -152,30 +164,42 @@ fn render(app: &App) {
             }
         }
 
-        app.set_played(current.as_ref().and_then(|g| s.playtime.get(&g.id))
+        let time = current.as_ref().and_then(|g| s.playtime.get(&g.id))
             .map(|m| format!("{}h {}m", m / 60, m % 60))
-            .unwrap_or_else(|| "–".into()).into());
-        app.set_progress("–".into());
-        app.set_latest("–".into());
+            .unwrap_or_else(|| "Not yet".into());
+        set_stats(app, vec![row("Time played", time.as_str())]);
         s.trophies = Default::default();
-        let steam_id = current.as_ref().filter(|g| g.source == "Steam").map(|g| g.id.clone());
-        if let Some(id) = steam_id {
+        if let Some(g) = current.clone() {
             let weak = app.as_weak();
             thread::spawn(move || {
-                let Some(t) = profile::trophies(&id) else { return };
+                let appid = if g.source == "Steam" { Some(g.id.clone()) } else { profile::find_app(&g.title) };
+                let trophies = appid.as_deref().filter(|_| g.source == "Steam").and_then(profile::trophies);
+                // No achievements: show real store details instead of blanks.
+                let info = if trophies.is_none() { appid.as_deref().and_then(profile::store_info) } else { None };
                 let _ = weak.upgrade_in_event_loop(move |app| {
                     STATE.with_borrow_mut(|s| {
-                        if s.generation == generation {
-                            app.set_progress(t.progress.clone().into());
-                            app.set_latest(t.latest.clone().into());
-                            s.trophies = t;
+                        if s.generation != generation {
+                            return;
                         }
+                        let mut stats = vec![row("Time played", time.as_str())];
+                        if let Some(t) = trophies {
+                            stats.push(row("Progress", t.progress.as_str()));
+                            stats.push(row("Last achievement", t.latest.as_str()));
+                            s.trophies = t;
+                        } else if let Some((released, genre)) = info {
+                            stats.push(row("Released", released));
+                            stats.push(row("Genre", genre));
+                        } else {
+                            stats.push(row("Source", g.source.as_str()));
+                        }
+                        set_stats(&app, stats);
                     })
                 });
             });
         }
 
         let blur = match settings::value("blur").as_str() { "Off" => 0.0, "Strong" => 9.0, _ => 2.5 };
+        let square = settings::value("shape") == "Square";
         let weak = app.as_weak();
         thread::spawn(move || {
             // Wallpaper first, then covers. Stale results are dropped.
@@ -197,7 +221,7 @@ fn render(app: &App) {
                 })
             });
             for (i, g) in slice.iter().enumerate() {
-                let Some(px) = art::cover(g) else { continue };
+                let Some(px) = art::cover(g, square) else { continue };
                 let title: SharedString = g.title.clone().into();
                 let _ = weak.upgrade_in_event_loop(move |app| {
                     if STATE.with_borrow(|s| s.generation) == generation {
@@ -208,6 +232,10 @@ fn render(app: &App) {
             }
         });
     });
+}
+
+fn set_stats(app: &App, rows: Vec<Row>) {
+    app.set_stats(ModelRc::from(Rc::new(VecModel::from(rows))));
 }
 
 fn icon(svg: &str) -> Image {
@@ -295,7 +323,7 @@ fn load_profile(app: &App) {
                     app.set_avatar(Image::from_rgba8(px));
                 }
             }
-            STATE.with_borrow_mut(|s| s.playtime = times);
+            STATE.with_borrow_mut(|s| s.playtime.extend(times));
             if !app.get_signing_in() {
                 render(&app);
             }
@@ -344,7 +372,10 @@ fn job(weak: Weak<App>, work: impl FnOnce() -> Result<Vec<Game>, String> + Send 
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    store::save(&steam::installed())?;
+    let mut found = steam::installed();
+    found.extend(local::games());
+    store::save(&found)?;
+    STATE.with_borrow_mut(|s| s.playtime = local::playtimes());
     let app = App::new()?;
     app.set_steam_key(store::get("steam_key").unwrap_or_default().into());
     app.set_itch_key(store::get("itch_key").unwrap_or_default().into());
@@ -359,6 +390,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.set_gear_icon(icon(include_str!("../assets/gear.svg")));
     app.set_chat_icon(icon(include_str!("../assets/chat.svg")));
     app.set_trophy_icon(icon(include_str!("../assets/trophy.svg")));
+    app.set_cross_icon(icon(include_str!("../assets/cross.svg")));
+    app.set_square_icon(icon(include_str!("../assets/square.svg")));
+    app.set_triangle_icon(icon(include_str!("../assets/triangle.svg")));
+    app.set_options_icon(icon(include_str!("../assets/options.svg")));
     let w = app.as_weak();
     app.on_open_panel(move |p| {
         if let Some(app) = w.upgrade() {

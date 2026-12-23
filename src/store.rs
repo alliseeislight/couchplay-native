@@ -51,6 +51,10 @@ pub fn save(games: &[Game]) -> Result<(), String> {
     let run = || -> rusqlite::Result<()> {
         let mut c = db()?;
         let tx = c.transaction()?;
+        // Local games are rescanned each launch, so removed ones disappear.
+        if games.iter().any(|g| g.source == "Linux" || g.source == "Non-Steam") {
+            tx.execute("DELETE FROM games WHERE source IN ('Linux','Non-Steam')", [])?;
+        }
         for g in games {
             tx.execute(
                 "REPLACE INTO games VALUES(?1,?2,?3,?4,?5,?6,?7)",
