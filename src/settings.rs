@@ -5,12 +5,13 @@ pub const TABS: [&str; 4] = ["Appearance", "Screen", "Clock", "Accounts"];
 /// (tab, key, label, choices). The first choice is the default.
 pub const ALL: &[(usize, &str, &str, &[&str])] = &[
     (0, "accent", "Accent colour", &["White", "Blue", "Red", "Green", "Purple", "Pink", "Orange", "Yellow", "Cyan"]),
-    (0, "cards", "Game card position", &["Top", "Middle", "Bottom"]),
+    (0, "cards", "Game card position", &["Middle", "Top", "Bottom"]),
+    (0, "shape", "Game card shape", &["Square", "Tall"]),
     (0, "size", "Game card size", &["Medium", "Large", "Extra large", "Small"]),
     (0, "corners", "Card corners", &["Rounded", "Square", "Soft"]),
     (0, "speed", "Animation speed", &["Normal", "Fast", "Slow", "Off"]),
     (0, "dim", "Background dimming", &["Medium", "Light", "Dark"]),
-    (0, "blur", "Background blur", &["Soft", "Off", "Strong"]),
+    (0, "blur", "Background blur", &["Off", "Soft", "Strong"]),
     (0, "title", "Large game title", &["Show", "Hide"]),
     (0, "hints", "Button hints", &["Show", "Hide"]),
     (1, "fullscreen", "Full screen", &["Off", "On"]),

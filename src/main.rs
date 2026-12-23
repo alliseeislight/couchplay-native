@@ -1,5 +1,6 @@
 mod art;
 mod itch;
+mod profile;
 mod settings;
 mod steam;
 mod store;
@@ -15,7 +16,7 @@ use store::Game;
 use ui::{App, Row, Tile};
 
 /// Only this many tiles exist at once, however large the library is.
-const WINDOW: usize = 12;
+const WINDOW: usize = 22;
 
 #[derive(Default)]
 struct State {
@@ -24,6 +25,9 @@ struct State {
     generation: u64,
     show_a: bool,
     tab: usize,
+    playtime: std::collections::HashMap<String, u64>,
+    trophies: profile::Trophies,
+    friends: Vec<String>,
     row: usize,
 }
 
@@ -72,6 +76,7 @@ fn apply(app: &App) {
     app.set_card_pos(match v("cards").as_str() { "Middle" => 1, "Bottom" => 2, _ => 0 });
     app.set_card(match v("size").as_str() { "Small" => 110.0, "Large" => 180.0, "Extra large" => 220.0, _ => 140.0 });
     app.set_corner(match v("corners").as_str() { "Square" => 0.0, "Soft" => 22.0, _ => 10.0 });
+    app.set_square(v("shape") == "Square");
     app.set_speed(match v("speed").as_str() { "Fast" => 90, "Slow" => 400, "Off" => 0, _ => 180 });
     app.set_dim(match v("dim").as_str() { "Light" => 0.55, "Dark" => 1.0, _ => 0.82 });
     app.set_show_title(v("title") == "Show");
@@ -147,6 +152,29 @@ fn render(app: &App) {
             }
         }
 
+        app.set_played(current.as_ref().and_then(|g| s.playtime.get(&g.id))
+            .map(|m| format!("{}h {}m", m / 60, m % 60))
+            .unwrap_or_else(|| "–".into()).into());
+        app.set_progress("–".into());
+        app.set_latest("–".into());
+        s.trophies = Default::default();
+        let steam_id = current.as_ref().filter(|g| g.source == "Steam").map(|g| g.id.clone());
+        if let Some(id) = steam_id {
+            let weak = app.as_weak();
+            thread::spawn(move || {
+                let Some(t) = profile::trophies(&id) else { return };
+                let _ = weak.upgrade_in_event_loop(move |app| {
+                    STATE.with_borrow_mut(|s| {
+                        if s.generation == generation {
+                            app.set_progress(t.progress.clone().into());
+                            app.set_latest(t.latest.clone().into());
+                            s.trophies = t;
+                        }
+                    })
+                });
+            });
+        }
+
         let blur = match settings::value("blur").as_str() { "Off" => 0.0, "Strong" => 9.0, _ => 2.5 };
         let weak = app.as_weak();
         thread::spawn(move || {
@@ -182,6 +210,99 @@ fn render(app: &App) {
     });
 }
 
+fn icon(svg: &str) -> Image {
+    Image::load_from_svg_data(svg.as_bytes()).unwrap_or_default()
+}
+
+fn set_entries(app: &App, panel: i32, rows: Vec<Row>) {
+    app.set_entries(ModelRc::from(Rc::new(VecModel::from(rows))));
+    app.set_entry(0);
+    app.set_panel(panel);
+}
+
+fn row(label: impl Into<SharedString>, value: impl Into<SharedString>) -> Row {
+    Row { label: label.into(), value: value.into() }
+}
+
+/// 0 = my profile, 1 = friends, 2 = achievements.
+fn open_panel(app: &App, which: i32) {
+    if store::get("steam_id").is_none() || store::get("steam_key").is_none() {
+        app.set_signing_in(true);
+        app.set_status("Sign in with Steam and add your API key first.".into());
+    } else if which == 0 {
+        if let Err(e) = open("steam://url/SteamIDMyProfile") {
+            app.set_status(e.into());
+        }
+    } else if which == 2 {
+        let mut rows: Vec<Row> = STATE.with_borrow(|s| s.trophies.list.iter()
+            .map(|(n, done)| row(n.as_str(), if *done { "Unlocked" } else { "Locked" }))
+            .collect());
+        if rows.is_empty() {
+            rows.push(row("No achievements to show", ""));
+        }
+        set_entries(app, 2, rows);
+    } else {
+        STATE.with_borrow_mut(|s| s.friends.clear());
+        set_entries(app, 1, vec![row("Loading…", "")]);
+        let weak = app.as_weak();
+        thread::spawn(move || {
+            let result = profile::friends();
+            let _ = weak.upgrade_in_event_loop(move |app| {
+                if app.get_panel() != 1 {
+                    return;
+                }
+                match result {
+                    Ok(list) => {
+                        STATE.with_borrow_mut(|s| s.friends = list.iter().map(|f| f.id.clone()).collect());
+                        set_entries(&app, 1, list.iter().map(|f| row(f.name.as_str(), f.status.as_str())).collect());
+                    }
+                    Err(e) => set_entries(&app, 1, vec![row(e, "")]),
+                }
+            });
+        });
+    }
+}
+
+fn scroll(app: &App, by: i32) {
+    let last = app.get_entries().row_count() as i32 - 1;
+    app.set_entry((app.get_entry() + by).clamp(0, last.max(0)));
+}
+
+/// Choosing a friend opens a Steam chat with them.
+fn pick(app: &App, i: i32) {
+    app.set_entry(i);
+    if app.get_panel() != 1 {
+        return;
+    }
+    if let Some(id) = STATE.with_borrow(|s| s.friends.get(i as usize).cloned()) {
+        if let Err(e) = open(&format!("steam://friends/message/{id}")) {
+            app.set_status(e.into());
+        }
+    }
+}
+
+fn load_profile(app: &App) {
+    let weak = app.as_weak();
+    thread::spawn(move || {
+        let me = profile::me();
+        let times = profile::playtimes();
+        let _ = weak.upgrade_in_event_loop(move |app| {
+            if let Some((name, bytes)) = me {
+                app.set_user(name.into());
+                if let Ok(img) = image::load_from_memory(&bytes) {
+                    let rgba = img.to_rgba8();
+                    let px = art::Pixels::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height());
+                    app.set_avatar(Image::from_rgba8(px));
+                }
+            }
+            STATE.with_borrow_mut(|s| s.playtime = times);
+            if !app.get_signing_in() {
+                render(&app);
+            }
+        });
+    });
+}
+
 fn step(app: &App, by: i32) {
     let moved = STATE.with_borrow_mut(|s| {
         let last = s.games.len().saturating_sub(1) as i32;
@@ -202,6 +323,7 @@ fn show_library(app: &App) {
     });
     app.set_signing_in(false);
     render(app);
+    load_profile(app);
 }
 
 fn job(weak: Weak<App>, work: impl FnOnce() -> Result<Vec<Game>, String> + Send + 'static) {
@@ -233,6 +355,34 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let names: Vec<SharedString> = settings::TABS.iter().map(|t| (*t).into()).collect();
     app.set_tabs(ModelRc::from(Rc::new(VecModel::from(names))));
     apply(&app);
+    app.set_logo(icon(include_str!("../assets/logo.svg")));
+    app.set_gear_icon(icon(include_str!("../assets/gear.svg")));
+    app.set_chat_icon(icon(include_str!("../assets/chat.svg")));
+    app.set_trophy_icon(icon(include_str!("../assets/trophy.svg")));
+    let w = app.as_weak();
+    app.on_open_panel(move |p| {
+        if let Some(app) = w.upgrade() {
+            open_panel(&app, p);
+        }
+    });
+    let w = app.as_weak();
+    app.on_close_panel(move || {
+        if let Some(app) = w.upgrade() {
+            app.set_panel(0);
+        }
+    });
+    let w = app.as_weak();
+    app.on_pick(move |i| {
+        if let Some(app) = w.upgrade() {
+            pick(&app, i);
+        }
+    });
+    let w = app.as_weak();
+    app.on_scroll(move |by| {
+        if let Some(app) = w.upgrade() {
+            scroll(&app, by);
+        }
+    });
 
     let w = app.as_weak();
     app.on_open_settings(move || {
@@ -389,7 +539,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 continue;
             }
+            if app.get_panel() > 0 {
+                match button {
+                    gilrs::Button::DPadUp => scroll(&app, -1),
+                    gilrs::Button::DPadDown => scroll(&app, 1),
+                    gilrs::Button::South => pick(&app, app.get_entry()),
+                    gilrs::Button::East => app.set_panel(0),
+                    _ => {}
+                }
+                continue;
+            }
             match button {
+                gilrs::Button::West => open_panel(&app, 2),
+                gilrs::Button::North => open_panel(&app, 1),
                 gilrs::Button::DPadLeft => step(&app, -1),
                 gilrs::Button::DPadRight => step(&app, 1),
                 gilrs::Button::South => app.invoke_launch(),

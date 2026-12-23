@@ -44,6 +44,23 @@ export component App inherits Window {
     property <length> shelf-y: card-pos == 0 ? 90px : card-pos == 1 ? (self.height - big * 1.5) / 2 - 60px : self.height - big * 1.5 - 70px;
     property <length> title-y: card-pos == 2 ? shelf-y - 110px : self.height - 190px;
 
+    in property <image> logo;
+    in property <image> gear-icon;
+    in property <image> chat-icon;
+    in property <image> trophy-icon;
+    in property <image> avatar;
+    in property <string> user: "Sign in";
+    in property <string> played;
+    in property <string> progress;
+    in property <string> latest;
+    in property <bool> square: true;
+    in property <[Row]> entries;
+    in property <int> entry;
+    in property <int> panel;
+    callback open-panel(int);
+    callback close-panel();
+    callback pick(int);
+    callback scroll(int);
     callback open-settings();
     callback pick-tab(int);
     callback change(int, int);
@@ -77,6 +94,15 @@ export component App inherits Window {
                 else if (e.text == Key.Escape) { root.in-settings = false; }
                 else { return reject; }
             }
+            else if (panel > 0) {
+                if (e.text == Key.UpArrow) { root.scroll(-1); }
+                else if (e.text == Key.DownArrow) { root.scroll(1); }
+                else if (e.text == Key.Return) { root.pick(root.entry); }
+                else if (e.text == Key.Escape) { root.close-panel(); }
+                else { return reject; }
+            }
+            else if (e.text == "f") { root.open-panel(1); }
+            else if (e.text == "t") { root.open-panel(2); }
             else if (e.text == Key.LeftArrow) { root.move(-1); }
             else if (e.text == Key.RightArrow) { root.move(1); }
             else if (e.text == Key.Return) { root.launch(); }
@@ -122,36 +148,92 @@ export component App inherits Window {
     }
 
     if !signing-in: Rectangle {
-        Text { x: 48px; y: 28px; text: "CouchPlay"; font-size: 24px; color: white; }
-        Button { x: parent.width - 380px; y: 24px; text: "Settings"; clicked => { root.open-settings(); keys.focus(); } }
-        Text { x: parent.width - 270px; y: 32px; text: date; font-size: 16px; color: #c5cbda; }
-        Text { x: parent.width - 110px; y: 28px; text: clock; font-size: 22px; color: white; }
+        property <float> k: root.width / 1280px;
+        property <length> cw: card * k * (square ? 0.68 : 0.8);
+        property <length> bw: cw * 1.3;
+        property <float> ratio: square ? 1 : 1.5;
+        property <length> sy: card-pos == 1 ? 110px : card-pos == 2 ? self.height - bw * ratio - 180px : self.height * 0.54;
+        property <length> ty: sy + bw * ratio + 8px;
+
+        Image { x: 32px; y: 22px; width: 56px; height: 42px; source: logo; colorize: accent; }
+        HorizontalLayout { x: (parent.width - self.preferred-width) / 2; y: 26px; height: 36px; spacing: 28px;
+            for n[i] in ["Store", "Library", "Settings"]: Rectangle {
+                width: 100px; border-radius: 18px; background: i == 1 ? #ffffff26 : transparent;
+                Text { text: n; color: white; font-size: 17px; }
+                TouchArea { clicked => {
+                    if (i == 0) { root.open-url("steam://store"); }
+                    if (i == 2) { root.open-settings(); }
+                    keys.focus();
+                } }
+            }
+        }
+        HorizontalLayout { x: parent.width - self.preferred-width - 32px; y: 24px; height: 36px; spacing: 20px;
+            for icon[i] in [gear-icon, chat-icon, trophy-icon]: Rectangle {
+                width: 26px;
+                Image { width: 24px; height: 24px; source: icon; colorize: white; }
+                TouchArea { clicked => {
+                    if (i == 0) { root.open-settings(); } else { root.open-panel(i); }
+                    keys.focus();
+                } }
+            }
+            Rectangle { width: 34px;
+                Rectangle { width: 34px; height: 34px; border-radius: 17px; clip: true; background: #2a3348;
+                    Image { width: 100%; height: 100%; source: avatar; }
+                }
+                TouchArea { clicked => { root.open-panel(0); } }
+            }
+            Text { text: user; color: white; font-size: 16px; vertical-alignment: center; }
+            Text { text: clock; color: white; font-size: 16px; vertical-alignment: center; }
+        }
+        Text { x: parent.width - self.width - 32px; y: 66px; text: date; font-size: 14px; color: #c5cbda; }
 
         for t[i] in root.tiles: Rectangle {
             property <bool> on: i == root.selected;
-            x: 48px + i * (card + 16px) + (i > root.selected ? big - card : 0px);
-            y: shelf-y + (on ? 0px : (big - card) * 0.75);
-            width: on ? big : card;
-            height: self.width * 1.5;
+            x: 72px + (i - root.selected) * (cw + 12px) + (i > root.selected ? bw - cw : 0px);
+            y: sy;
+            width: on ? bw : cw;
+            height: self.width * ratio;
             background: #1a2030;
             border-radius: corner;
             border-width: on ? 3px : 0px;
             border-color: accent;
-            drop-shadow-blur: on ? 30px : 0px;
-            drop-shadow-color: accent.with-alpha(0.6);
+            drop-shadow-blur: on ? 26px : 0px;
+            drop-shadow-color: accent.with-alpha(0.55);
             clip: true;
-            animate x, y, width { duration: speed; easing: ease-out; }
+            animate x, width { duration: speed; easing: ease-out; }
             if t.has-cover: Image { width: 100%; height: 100%; source: t.cover; image-fit: cover; }
             if !t.has-cover: Text { width: parent.width - 16px; height: 100%; x: 8px; text: t.title;
                 color: white; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
         }
 
-        if show-title: Text { x: 48px; y: title-y; width: parent.width - 96px; text: heading;
-            font-size: 44px; color: white; overflow: elide; }
-        if show-title: Text { x: 48px; y: title-y + 68px; text: detail; font-size: 18px; color: #c5cbda; }
-        if show-hints: Text { x: 48px; y: parent.height - 40px; color: #c5cbda;
-            text: "Enter / A: Play      Arrows / D-pad: Browse      S / Start: Settings"; }
-        Text { x: parent.width - 400px; y: parent.height - 40px; text: status; color: #ffd479; }
+        if show-title: Text { x: 72px; y: ty; width: parent.width - 144px; text: heading;
+            font-size: 28px; color: white; overflow: elide; }
+        for s[i] in [{ l: "Time played", v: played }, { l: "Progress", v: progress }, { l: "Last achievement", v: latest }]:
+            VerticalLayout { x: 72px + i * 130px; y: ty + 52px; width: i == 2 ? 420px : 110px;
+                Text { text: s.l; color: #aeb6c8; font-size: 12px; }
+                Text { text: s.v; color: white; font-size: 20px; overflow: elide; }
+            }
+
+        if show-hints: Text { x: 32px; y: parent.height - 32px; color: #c5cbda; font-size: 13px;
+            text: "Enter/A Play     T/X Achievements     F/Y Friends     S/Start Options"; }
+        Text { x: parent.width - self.width - 32px; y: parent.height - 32px; text: status; color: #ffd479; }
+    }
+
+    if panel > 0 && !signing-in: Rectangle {
+        x: parent.width - 420px; width: 420px; background: #0a0e18f5;
+        TouchArea { }
+        Text { x: 24px; y: 24px; text: panel == 1 ? "Friends" : "Achievements"; font-size: 24px; color: white; }
+        Button { x: 310px; y: 22px; text: "Close"; clicked => { root.close-panel(); keys.focus(); } }
+        for r[i] in root.entries: Rectangle {
+            x: 16px; y: 80px + (i - max(0, root.entry - 6)) * 56px; width: 388px; height: 52px;
+            visible: i >= root.entry - 6 && self.y < root.height - 50px;
+            border-radius: 8px; background: i == root.entry ? #ffffff1f : transparent;
+            VerticalLayout { padding-left: 12px; alignment: center;
+                Text { text: r.label; color: white; font-size: 16px; overflow: elide; }
+                Text { text: r.value; color: accent; font-size: 12px; }
+            }
+            TouchArea { clicked => { root.pick(i); keys.focus(); } }
+        }
     }
 
     if in-settings && !signing-in: Rectangle {
