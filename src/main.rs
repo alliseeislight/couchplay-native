@@ -3,6 +3,7 @@ mod itch;
 mod local;
 mod profile;
 mod settings;
+mod sound;
 mod steam;
 mod store;
 mod ui;
@@ -14,10 +15,11 @@ use std::rc::Rc;
 use std::thread;
 use std::time::Duration;
 use store::Game;
-use ui::{App, Row, Tile};
+use ui::{App, Row, Setting, Tile};
+use std::collections::HashSet;
 
-/// Only this many tiles exist at once, however large the library is.
-const WINDOW: usize = 22;
+/// Covers are loaded for this many games either side of the selection.
+const AROUND: usize = 20;
 
 #[derive(Default)]
 struct State {
@@ -29,6 +31,8 @@ struct State {
     playtime: std::collections::HashMap<String, u64>,
     trophies: profile::Trophies,
     friends: Vec<String>,
+    requested: HashSet<usize>,
+    library: u64,
     row: usize,
 }
 
@@ -63,6 +67,10 @@ fn rows(tab: usize) -> Vec<&'static str> {
     settings::ALL.iter().filter(|s| s.0 == tab).map(|s| s.1).collect()
 }
 
+thread_local! {
+    static PREVIEW: slint::Timer = slint::Timer::default();
+}
+
 fn tick_clock(app: &App) {
     let time = if settings::value("hours") == "24-hour" { "+%H:%M" } else { "+%-I:%M %p" };
     let read = |format: &str| {
@@ -79,31 +87,53 @@ fn tick_clock(app: &App) {
 
 fn apply(app: &App) {
     let v = settings::value;
+    let n = settings::num;
     let rgb = match v("accent").as_str() {
         "Blue" => 0x4c8dff, "Red" => 0xff4d5e, "Green" => 0x3ddc84, "Purple" => 0xa970ff,
         "Pink" => 0xff6fb5, "Orange" => 0xff9a3c, "Yellow" => 0xffd84d, "Cyan" => 0x3ee6e0,
         _ => 0xffffff,
     };
     app.set_accent(slint::Color::from_argb_encoded(0xff000000 | rgb));
-    app.set_card_pos(match v("cards").as_str() { "Middle" => 1, "Bottom" => 2, _ => 0 });
-    app.set_card(match v("size").as_str() { "Small" => 110.0, "Large" => 180.0, "Extra large" => 220.0, _ => 140.0 });
-    app.set_corner(match v("corners").as_str() { "Square" => 0.0, "Soft" => 22.0, _ => 10.0 });
     app.set_square(v("shape") == "Square");
-    app.set_speed(match v("speed").as_str() { "Fast" => 90, "Slow" => 400, "Off" => 0, _ => 180 });
-    app.set_dim(match v("dim").as_str() { "Light" => 0.55, "Dark" => 1.0, _ => 0.82 });
-    app.set_show_title(v("title") == "Show");
-    app.set_show_hints(v("hints") == "Show");
+    app.set_card(1.4 * n("card_size"));
+    app.set_gap(n("gap"));
+    app.set_corner(n("radius"));
+    app.set_dim(n("dim_pct") / 100.0);
+    app.set_speed(n("anim_ms") as i64);
+    app.set_row_pos(n("row_pct") / 100.0);
+    app.set_title_size(n("title_px"));
+    app.set_show_title(v("title") == "On");
+    app.set_show_info(v("info") == "On");
+    app.set_show_hints(v("hints") == "On");
     app.window().set_fullscreen(v("fullscreen") == "On");
     tick_clock(app);
 
-    STATE.with_borrow(|s| {
+    let tab = STATE.with_borrow(|s| {
         app.set_tab(s.tab as i32);
         app.set_cursor(s.row as i32);
-        let list: Vec<Row> = settings::ALL.iter().filter(|x| x.0 == s.tab)
-            .map(|x| Row { label: x.2.into(), value: v(x.1).into() })
-            .collect();
-        app.set_rows(ModelRc::from(Rc::new(VecModel::from(list))));
+        s.tab
     });
+    let list: Vec<Setting> = settings::ALL.iter().filter(|x| x.0 == tab).map(|x| {
+        let value = v(x.1);
+        let (kind, text, frac) = match &x.3 {
+            settings::Kind::Choice(c) if c.contains(&"On") => (1, value, 0.0),
+            settings::Kind::Choice(_) => (0, value, 0.0),
+            settings::Kind::Slider(min, max, _, _, unit) => (2, format!("{value}{unit}"), (n(x.1) - min) / (max - min)),
+            settings::Kind::Action => (3, value, 0.0),
+        };
+        Setting { label: x.2.into(), value: text.into(), kind, frac }
+    }).collect();
+    // Update rows in place so a slider being dragged is not rebuilt.
+    let model = app.get_rows();
+    let same = model.row_count() == list.len()
+        && list.iter().enumerate().all(|(i, r)| model.row_data(i).is_some_and(|m| m.label == r.label));
+    if same {
+        for (i, r) in list.into_iter().enumerate() {
+            model.set_row_data(i, r);
+        }
+    } else {
+        app.set_rows(ModelRc::from(Rc::new(VecModel::from(list))));
+    }
 }
 
 fn pick_tab(app: &App, tab: i32) {
@@ -111,106 +141,168 @@ fn pick_tab(app: &App, tab: i32) {
         s.tab = tab.rem_euclid(settings::TABS.len() as i32) as usize;
         s.row = 0;
     });
+    sound::tick();
     apply(app);
 }
 
-/// Left/right changes the highlighted setting; up/down moves the highlight.
+/// Hides the settings for a moment so a slider change can be seen.
+fn show_preview(app: &App) {
+    app.set_preview(true);
+    let weak = app.as_weak();
+    PREVIEW.with(|t| t.start(slint::TimerMode::SingleShot, Duration::from_millis(1300), move || {
+        if let Some(app) = weak.upgrade() {
+            app.set_preview(false);
+        }
+    }));
+}
+
+fn changed(app: &App, key: &str) {
+    apply(app);
+    match key {
+        "shape" | "sort" => reload(app),
+        "blur_px" => focus(app),
+        _ => {}
+    }
+}
+
+fn run_action(app: &App, key: &str) {
+    match key {
+        "accounts" => {
+            app.set_in_settings(false);
+            app.set_signing_in(true);
+        }
+        "rescan" => {
+            let mut found = steam::installed();
+            found.extend(local::games());
+            match store::save(&found) {
+                Ok(()) => app.set_status("Library rescanned.".into()),
+                Err(e) => app.set_status(e.into()),
+            }
+            reload(app);
+            app.set_in_settings(false);
+        }
+        "rest" => {
+            if let Err(e) = Command::new("systemctl").arg("suspend").spawn() {
+                app.set_status(e.to_string().into());
+            }
+        }
+        "quit" => {
+            let _ = slint::quit_event_loop();
+        }
+        _ => {}
+    }
+}
+
+/// x: -1/1 adjusts, 2 confirms. y moves the highlight.
 fn nav(app: &App, x: i32, y: i32) {
     let (tab, row) = STATE.with_borrow_mut(|s| {
         let last = rows(s.tab).len() as i32 - 1;
         s.row = (s.row as i32 + y).clamp(0, last) as usize;
         (s.tab, s.row)
     });
-    if x != 0 {
-        let key = rows(tab)[row];
-        if key == "accounts" {
-            app.set_in_settings(false);
-            app.set_signing_in(true);
-            return;
+    sound::tick();
+    let key = rows(tab)[row];
+    let kind = &settings::ALL.iter().find(|s| s.1 == key).unwrap().3;
+    match kind {
+        settings::Kind::Action if x == 2 => return run_action(app, key),
+        settings::Kind::Slider(..) if x == -1 || x == 1 => {
+            settings::cycle(key, x);
+            show_preview(app);
         }
-        settings::cycle(key, x);
+        settings::Kind::Choice(_) if x != 0 => settings::cycle(key, if x == 2 { 1 } else { x }),
+        _ => return apply(app),
     }
-    apply(app);
-    if x != 0 && ["blur", "shape"].contains(&rows(tab)[row]) {
-        render(app);
-    }
+    changed(app, key);
 }
 
-fn render(app: &App) {
-    STATE.with_borrow_mut(|s| {
-        s.generation += 1;
-        let generation = s.generation;
-        let first = s.index.saturating_sub(1);
-        let slice: Vec<Game> = s.games.iter().skip(first).take(WINDOW).cloned().collect();
-        let tiles = Rc::new(VecModel::from(
-            slice
-                .iter()
-                .map(|g| Tile { title: g.title.clone().into(), ..Default::default() })
-                .collect::<Vec<_>>(),
-        ));
-        app.set_tiles(ModelRc::from(tiles));
-        app.set_selected((s.index - first) as i32);
-
-        let current = s.games.get(s.index).cloned();
-        match &current {
-            Some(g) => {
-                app.set_heading(g.title.clone().into());
-                let state = if g.installed { "Installed" } else { "In your library" };
-                app.set_detail(format!("{}, {state}, {} of {}", g.source, s.index + 1, s.games.len()).into());
-            }
-            None => {
-                app.set_heading("No games found".into());
-                app.set_detail("Open Accounts to sign in, or install a game in Steam.".into());
-            }
-        }
-
-        let time = current.as_ref().and_then(|g| s.playtime.get(&g.id))
-            .map(|m| format!("{}h {}m", m / 60, m % 60))
-            .unwrap_or_else(|| "Not yet".into());
-        set_stats(app, vec![row("Time played", time.as_str())]);
-        s.trophies = Default::default();
-        if let Some(g) = current.clone() {
-            let weak = app.as_weak();
-            thread::spawn(move || {
-                let appid = if g.source == "Steam" { Some(g.id.clone()) } else { profile::find_app(&g.title) };
-                let trophies = appid.as_deref().filter(|_| g.source == "Steam").and_then(profile::trophies);
-                // No achievements: show real store details instead of blanks.
-                let info = if trophies.is_none() { appid.as_deref().and_then(profile::store_info) } else { None };
-                let _ = weak.upgrade_in_event_loop(move |app| {
-                    STATE.with_borrow_mut(|s| {
-                        if s.generation != generation {
-                            return;
-                        }
-                        let mut stats = vec![row("Time played", time.as_str())];
-                        if let Some(t) = trophies {
-                            stats.push(row("Progress", t.progress.as_str()));
-                            stats.push(row("Last achievement", t.latest.as_str()));
-                            s.trophies = t;
-                        } else if let Some((released, genre)) = info {
-                            stats.push(row("Released", released));
-                            stats.push(row("Genre", genre));
-                        } else {
-                            stats.push(row("Source", g.source.as_str()));
-                        }
-                        set_stats(&app, stats);
-                    })
-                });
+fn load_covers(app: &App) {
+    let (wanted, library) = STATE.with_borrow_mut(|s| {
+        let from = s.index.saturating_sub(AROUND);
+        let to = (s.index + AROUND).min(s.games.len());
+        let mut wanted: Vec<(usize, Game)> = (from..to)
+            .filter(|i| s.requested.insert(*i))
+            .map(|i| (i, s.games[i].clone()))
+            .collect();
+        wanted.sort_by_key(|w| w.0.abs_diff(s.index));
+        (wanted, s.library)
+    });
+    if wanted.is_empty() {
+        return;
+    }
+    let square = settings::value("shape") == "Square";
+    let weak = app.as_weak();
+    thread::spawn(move || {
+        for (i, g) in wanted {
+            let Some(px) = art::cover(&g, square) else { continue };
+            let _ = weak.upgrade_in_event_loop(move |app| {
+                if STATE.with_borrow(|s| s.library) != library {
+                    return;
+                }
+                if let Some(mut tile) = app.get_tiles().row_data(i) {
+                    tile.cover = Image::from_rgba8(px);
+                    tile.has_cover = true;
+                    app.get_tiles().set_row_data(i, tile);
+                }
             });
         }
+    });
+}
 
-        let blur = match settings::value("blur").as_str() { "Off" => 0.0, "Strong" => 9.0, _ => 2.5 };
-        let square = settings::value("shape") == "Square";
-        let weak = app.as_weak();
+/// Builds the card list once; moving afterwards only changes the selection.
+fn reload(app: &App) {
+    let sort = settings::value("sort");
+    STATE.with_borrow_mut(|s| {
+        let keep = s.games.get(s.index).map(|g| (g.source.clone(), g.id.clone()));
+        s.games = store::load();
+        let times = &s.playtime;
+        match sort.as_str() {
+            "Most played" => s.games.sort_by_key(|g| std::cmp::Reverse(times.get(&g.id).copied().unwrap_or(0))),
+            "Source" => s.games.sort_by(|a, b| a.source.cmp(&b.source)),
+            _ => s.games.sort_by_key(|g| g.title.to_lowercase()),
+        }
+        s.index = keep.and_then(|k| s.games.iter().position(|g| g.source == k.0 && g.id == k.1)).unwrap_or(0);
+        s.requested.clear();
+        s.library += 1;
+        let tiles: Vec<Tile> = s.games.iter()
+            .map(|g| Tile { title: g.title.clone().into(), ..Default::default() })
+            .collect();
+        app.set_tiles(ModelRc::from(Rc::new(VecModel::from(tiles))));
+    });
+    focus(app);
+}
+
+/// Updates the title, wallpaper and stats for the selected game.
+fn focus(app: &App) {
+    load_covers(app);
+    let blur = settings::num("blur_px");
+    let (current, generation, time) = STATE.with_borrow_mut(|s| {
+        s.generation += 1;
+        s.trophies = Default::default();
+        app.set_selected(s.index as i32);
+        let current = s.games.get(s.index).cloned();
+        app.set_heading(current.as_ref().map_or("No games found".into(), |g| g.title.clone().into()));
+        let time = current.as_ref().and_then(|g| s.playtime.get(&g.id))
+            .map_or("Not yet".to_string(), |m| format!("{}h {}m", m / 60, m % 60));
+        (current, s.generation, time)
+    });
+    set_stats(app, vec![row("Time played", time.as_str())]);
+    let Some(g) = current else { return };
+
+    // Wait until scrolling pauses before fetching anything heavy.
+    let weak = app.as_weak();
+    slint::Timer::single_shot(Duration::from_millis(220), move || {
+        if STATE.with_borrow(|s| s.generation) != generation {
+            return;
+        }
+        let (art_game, art_weak) = (g.clone(), weak.clone());
         thread::spawn(move || {
-            // Wallpaper first, then covers. Stale results are dropped.
-            let px = current.as_ref().and_then(|g| art::wallpaper(g, blur));
-            let _ = weak.upgrade_in_event_loop(move |app| {
+            let px = art::wallpaper(&art_game, blur);
+            let _ = art_weak.upgrade_in_event_loop(move |app| {
                 STATE.with_borrow_mut(|s| {
                     if s.generation != generation {
                         return;
                     }
                     s.show_a = !s.show_a;
-                    // No art means a plain background, never the previous game's.
                     let img = px.map(Image::from_rgba8).unwrap_or_default();
                     if s.show_a {
                         app.set_wall_a(img);
@@ -220,16 +312,30 @@ fn render(app: &App) {
                     app.set_show_a(s.show_a);
                 })
             });
-            for (i, g) in slice.iter().enumerate() {
-                let Some(px) = art::cover(g, square) else { continue };
-                let title: SharedString = g.title.clone().into();
-                let _ = weak.upgrade_in_event_loop(move |app| {
-                    if STATE.with_borrow(|s| s.generation) == generation {
-                        let tile = Tile { title, cover: Image::from_rgba8(px), has_cover: true };
-                        app.get_tiles().set_row_data(i, tile);
+        });
+        thread::spawn(move || {
+            let appid = if g.source == "Steam" { Some(g.id.clone()) } else { profile::find_app(&g.title) };
+            let trophies = appid.as_deref().filter(|_| g.source == "Steam").and_then(profile::trophies);
+            let info = if trophies.is_none() { appid.as_deref().and_then(profile::store_info) } else { None };
+            let _ = weak.upgrade_in_event_loop(move |app| {
+                STATE.with_borrow_mut(|s| {
+                    if s.generation != generation {
+                        return;
                     }
-                });
-            }
+                    let mut stats = vec![row("Time played", time.as_str())];
+                    if let Some(t) = trophies {
+                        stats.push(row("Progress", t.progress.as_str()));
+                        stats.push(row("Last achievement", t.latest.as_str()));
+                        s.trophies = t;
+                    } else if let Some((released, genre)) = info {
+                        stats.push(row("Released", released));
+                        stats.push(row("Genre", genre));
+                    } else {
+                        stats.push(row("Source", g.source.as_str()));
+                    }
+                    set_stats(&app, stats);
+                })
+            });
         });
     });
 }
@@ -254,9 +360,9 @@ fn row(label: impl Into<SharedString>, value: impl Into<SharedString>) -> Row {
 
 /// 0 = my profile, 1 = friends, 2 = achievements.
 fn open_panel(app: &App, which: i32) {
-    if store::get("steam_id").is_none() || store::get("steam_key").is_none() {
+    if profile::steam_id().is_none() {
         app.set_signing_in(true);
-        app.set_status("Sign in with Steam and add your API key first.".into());
+        app.set_status("Sign in with Steam first.".into());
     } else if which == 0 {
         if let Err(e) = open("steam://url/SteamIDMyProfile") {
             app.set_status(e.into());
@@ -325,7 +431,7 @@ fn load_profile(app: &App) {
             }
             STATE.with_borrow_mut(|s| s.playtime.extend(times));
             if !app.get_signing_in() {
-                render(&app);
+                reload(&app);
             }
         });
     });
@@ -340,17 +446,14 @@ fn step(app: &App, by: i32) {
         moved
     });
     if moved {
-        render(app);
+        sound::tick();
+        focus(app);
     }
 }
 
 fn show_library(app: &App) {
-    STATE.with_borrow_mut(|s| {
-        s.games = store::load();
-        s.index = 0;
-    });
     app.set_signing_in(false);
-    render(app);
+    reload(app);
     load_profile(app);
 }
 
@@ -423,6 +526,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.on_open_settings(move || {
         if let Some(app) = w.upgrade() {
             app.set_in_settings(true);
+            app.set_preview(false);
+            sound::confirm();
             pick_tab(&app, 0);
         }
     });
@@ -430,6 +535,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.on_pick_tab(move |t| {
         if let Some(app) = w.upgrade() {
             pick_tab(&app, t);
+        }
+    });
+    let w = app.as_weak();
+    app.on_slide(move |row, fraction| {
+        if let Some(app) = w.upgrade() {
+            let tab = STATE.with_borrow_mut(|s| {
+                s.row = row as usize;
+                s.tab
+            });
+            let key = rows(tab)[row as usize];
+            let before = settings::value(key);
+            settings::slide(key, fraction);
+            show_preview(&app);
+            if settings::value(key) != before {
+                changed(&app, key);
+            }
         }
     });
     let w = app.as_weak();
@@ -528,6 +649,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.on_launch(move || {
         let Some(app) = w.upgrade() else { return };
         if let Some(g) = STATE.with_borrow(|s| s.games.get(s.index).cloned()) {
+            sound::confirm();
             match open(&g.target) {
                 Ok(()) => app.set_status(format!("Opening {}…", g.title).into()),
                 Err(e) => app.set_status(e.into()),
@@ -552,7 +674,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ticks = ticks.wrapping_add(1);
         let Some(pad) = pad.as_mut() else { return };
         while let Some(event) = pad.next_event() {
-            let gilrs::EventType::ButtonPressed(button, _) = event.event else { continue };
+            let gilrs::EventType::ButtonPressed(mut button, _) = event.event else { continue };
+            if settings::value("swap") == "On" {
+                button = match button {
+                    gilrs::Button::South => gilrs::Button::East,
+                    gilrs::Button::East => gilrs::Button::South,
+                    other => other,
+                };
+            }
             // Ignore the pad while a game is in front.
             if !app.window().is_visible() || app.get_signing_in() {
                 if button == gilrs::Button::Start && app.get_signing_in() && !app.get_busy() {
@@ -564,12 +693,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let tab = app.get_tab();
                 match button {
                     gilrs::Button::DPadLeft => nav(&app, -1, 0),
-                    gilrs::Button::DPadRight | gilrs::Button::South => nav(&app, 1, 0),
+                    gilrs::Button::DPadRight => nav(&app, 1, 0),
+                    gilrs::Button::South => nav(&app, 2, 0),
                     gilrs::Button::DPadUp => nav(&app, 0, -1),
                     gilrs::Button::DPadDown => nav(&app, 0, 1),
                     gilrs::Button::LeftTrigger => pick_tab(&app, tab - 1),
                     gilrs::Button::RightTrigger => pick_tab(&app, tab + 1),
-                    gilrs::Button::East | gilrs::Button::Start => app.set_in_settings(false),
+                    gilrs::Button::East | gilrs::Button::Start => {
+                        sound::back();
+                        app.set_in_settings(false);
+                    }
                     _ => {}
                 }
                 continue;

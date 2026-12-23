@@ -33,6 +33,7 @@ fn shortcuts() -> Vec<Game> {
             match kind {
                 1 => {
                     let value = cstr(&b, &mut i);
+                    let value = value.strip_suffix(".exe").map(String::from).unwrap_or(value);
                     if key == "appname" {
                         if let Some(id) = appid.take() {
                             let run = (u64::from(id) << 32) | 0x0200_0000;
@@ -97,28 +98,35 @@ pub fn games() -> Vec<Game> {
     all
 }
 
+/// Every `"key" "value"` pair of a text VDF file, with the names of its parent blocks.
+pub fn pairs(text: &str, mut each: impl FnMut(&[String], &str, &str)) {
+    let (mut stack, mut pending) = (Vec::<String>::new(), String::new());
+    for line in text.lines() {
+        let p: Vec<&str> = line.split('"').collect();
+        match line.trim() {
+            "{" => stack.push(std::mem::take(&mut pending)),
+            "}" => {
+                stack.pop();
+            }
+            _ if p.len() == 3 => pending = p[1].to_string(),
+            _ if p.len() >= 5 => each(&stack, p[1], p[3]),
+            _ => {}
+        }
+    }
+}
+
 /// Minutes played, read from Steam's own files (no API key needed).
 pub fn playtimes() -> HashMap<String, u64> {
     let mut out = HashMap::new();
     for dir in steam_users() {
         let Ok(text) = fs::read_to_string(dir.join("localconfig.vdf")) else { continue };
-        let (mut stack, mut pending) = (Vec::<String>::new(), String::new());
-        for line in text.lines() {
-            let p: Vec<&str> = line.split('"').collect();
-            match line.trim() {
-                "{" => stack.push(std::mem::take(&mut pending)),
-                "}" => {
-                    stack.pop();
+        pairs(&text, |stack, key, value| {
+            if key == "Playtime" {
+                if let (Some(id), Ok(m)) = (stack.last(), value.parse()) {
+                    out.insert(id.clone(), m);
                 }
-                _ if p.len() == 3 => pending = p[1].to_string(),
-                _ if p.len() >= 5 && p[1] == "Playtime" => {
-                    if let (Some(id), Ok(m)) = (stack.last(), p[3].parse()) {
-                        out.insert(id.clone(), m);
-                    }
-                }
-                _ => {}
             }
-        }
+        });
     }
     out
 }

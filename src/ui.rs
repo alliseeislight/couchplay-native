@@ -5,6 +5,8 @@ export struct Tile { title: string, cover: image, has-cover: bool }
 
 export struct Row { label: string, value: string }
 
+export struct Setting { label: string, value: string, kind: int, frac: float }
+
 export component App inherits Window {
     title: "CouchPlay";
     preferred-width: 1280px;
@@ -26,13 +28,18 @@ export component App inherits Window {
     in property <image> wall-b;
     in property <bool> show-a;
 
-    in property <[Row]> rows;
+    in property <[Setting]> rows;
+    in property <bool> preview;
+    callback slide(int, float);
     in property <[string]> tabs;
     in-out property <bool> in-settings;
     in property <int> tab;
     in property <int> cursor;
     in property <color> accent: white;
-    in property <int> card-pos;
+    in property <float> row-pos: 0.54;
+    in property <length> gap: 12px;
+    in property <length> title-size: 21px;
+    in property <bool> show-info: true;
     in property <length> card: 140px;
     in property <length> corner: 10px;
     in property <duration> speed: 180ms;
@@ -40,9 +47,6 @@ export component App inherits Window {
     in property <bool> show-title: true;
     in property <bool> show-hints: true;
     in property <string> date;
-    property <length> big: card * 1.28;
-    property <length> shelf-y: card-pos == 0 ? 90px : card-pos == 1 ? (self.height - big * 1.5) / 2 - 60px : self.height - big * 1.5 - 70px;
-    property <length> title-y: card-pos == 2 ? shelf-y - 110px : self.height - 190px;
 
     in property <image> logo;
     in property <image> gear-icon;
@@ -88,7 +92,8 @@ export component App inherits Window {
             if (e.text == Key.F11) { root.toggle-full(); }
             else if (in-settings) {
                 if (e.text == Key.LeftArrow) { root.nav(-1, 0); }
-                else if (e.text == Key.RightArrow || e.text == Key.Return) { root.nav(1, 0); }
+                else if (e.text == Key.RightArrow) { root.nav(1, 0); }
+                else if (e.text == Key.Return) { root.nav(2, 0); }
                 else if (e.text == Key.UpArrow) { root.nav(0, -1); }
                 else if (e.text == Key.DownArrow) { root.nav(0, 1); }
                 else if (e.text == "q") { root.pick-tab(root.tab - 1); }
@@ -154,18 +159,17 @@ export component App inherits Window {
         property <length> cw: card * k * (square ? 0.87 : 0.8);
         property <length> bw: cw * 1.28;
         property <float> ratio: square ? 1 : 1.5;
-        property <length> sy: card-pos == 1 ? 110px : card-pos == 2 ? self.height - bw * ratio - 180px : self.height * 0.54;
+        property <length> sy: self.height * row-pos;
         property <length> left: self.width * 0.098;
         property <length> ty: sy + bw * ratio + 8px;
 
         Image { x: 32px; y: 22px; width: 56px; height: 42px; source: logo; colorize: accent; }
-        HorizontalLayout { x: (parent.width - self.preferred-width) / 2; y: 26px; height: 36px; spacing: 28px;
-            for n[i] in ["Store", "Library", "Settings"]: Rectangle {
+        HorizontalLayout { x: 120px; y: 24px; height: 36px; width: self.preferred-width; spacing: 12px;
+            for n[i] in ["Store", "Library"]: Rectangle {
                 width: 100px; border-radius: 18px; background: i == 1 ? #ffffff26 : transparent;
                 Text { text: n; color: white; font-size: 17px; }
                 TouchArea { clicked => {
                     if (i == 0) { root.open-url("steam://store"); }
-                    if (i == 2) { root.open-settings(); }
                     keys.focus();
                 } }
             }
@@ -192,7 +196,7 @@ export component App inherits Window {
 
         for t[i] in root.tiles: Rectangle {
             property <bool> on: i == root.selected;
-            x: left + (i - root.selected) * (cw + 12px * k) + (i > root.selected ? bw - cw : 0px);
+            x: left + (i - root.selected) * (cw + gap * k) + (i > root.selected ? bw - cw : 0px);
             y: sy + (on ? 0px : (bw - cw) * ratio / 2);
             width: on ? bw : cw;
             height: self.width * ratio;
@@ -203,18 +207,18 @@ export component App inherits Window {
             drop-shadow-blur: on ? 26px : 0px;
             drop-shadow-color: accent.with-alpha(0.55);
             clip: true;
-            animate x, width { duration: speed; easing: ease-out; }
+            animate x, y, width, border-width, drop-shadow-blur { duration: speed; easing: cubic-bezier(0.22, 1, 0.36, 1); }
             if t.has-cover: Image { width: 100%; height: 100%; source: t.cover; image-fit: cover; }
             if !t.has-cover: Text { width: parent.width - 16px; height: 100%; x: 8px; text: t.title;
                 color: white; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
         }
 
-        if show-title: Text { x: left + bw / 2 - self.width / 2; y: ty + 4px; text: heading;
-            font-size: 21px * k; color: white; }
-        for r[i] in root.stats: VerticalLayout {
-            x: left + i * 130px * k; y: ty + 42px * k; width: i == 2 ? 420px * k : 112px * k;
-            Text { text: r.label; color: #aeb6c8; font-size: 11px * k; }
-            Text { text: r.value; color: white; font-size: 17px * k; overflow: elide; }
+        if show-title: Text { x: left; y: ty + 4px; text: heading; font-size: title-size * k; color: white; }
+        for r[i] in root.stats: Rectangle {
+            visible: show-info;
+            x: left + i * 130px * k; y: ty + title-size * k + 20px; width: 120px * k; height: 42px * k;
+            Text { x: 0; y: 0; text: r.label; color: #aeb6c8; font-size: 11px * k; }
+            Text { x: 0; y: 16px * k; text: r.value; color: white; font-size: 17px * k; }
         }
         if show-hints: HorizontalLayout { x: 32px; y: parent.height - 38px; height: 24px; spacing: 28px;
             width: self.preferred-width;
@@ -246,24 +250,63 @@ export component App inherits Window {
     }
 
     if in-settings && !signing-in: Rectangle {
-        background: #070a12f2;
-        TouchArea { }
-        Text { x: 48px; y: 28px; text: "Settings"; font-size: 30px; color: white; }
-        Button { x: parent.width - 150px; y: 28px; text: "Close"; clicked => { root.in-settings = false; keys.focus(); } }
-        for name[i] in root.tabs: Rectangle {
-            x: 48px; y: 100px + i * 52px; width: 200px; height: 44px; border-radius: 8px;
-            background: i == root.tab ? #ffffff1f : transparent;
-            Text { text: name; color: i == root.tab ? accent : #c5cbda; font-size: 18px; }
-            TouchArea { clicked => { root.pick-tab(i); keys.focus(); } }
+        Rectangle {
+            opacity: preview ? 0 : 1;
+            animate opacity { duration: 180ms; }
+            background: @linear-gradient(160deg, #101a33f7 0%, #05070df7 70%);
+            TouchArea { }
+            Text { x: 64px; y: 36px; text: "Settings"; font-size: 34px; font-weight: 300; color: white; }
+            Button { x: parent.width - 150px; y: 36px; text: "Close"; clicked => { root.in-settings = false; keys.focus(); } }
+            Rectangle { x: 64px; y: 92px; width: parent.width - 128px; height: 1px; background: #ffffff26; }
+            for name[i] in root.tabs: Rectangle {
+                x: 64px; y: 116px + i * 54px; width: 220px; height: 46px; border-radius: 6px;
+                background: i == root.tab ? #ffffff1c : transparent;
+                Text { x: 16px; height: 100%; vertical-alignment: center; text: name; font-size: 17px;
+                    color: i == root.tab ? white : #98a2ba; }
+                Rectangle { x: 0; y: 10px; width: 3px; height: 26px; background: i == root.tab ? accent : transparent; }
+                TouchArea { clicked => { root.pick-tab(i); keys.focus(); } }
+            }
+            for r[i] in root.rows: Rectangle {
+                x: 320px; y: 116px + i * min(60px, (root.height - 150px) / 8);
+                width: root.width - 384px; height: min(54px, (root.height - 150px) / 8 - 4px);
+                border-radius: 8px;
+                background: i == root.cursor ? #ffffff17 : transparent;
+                border-width: i == root.cursor ? 2px : 0px; border-color: white;
+                Rectangle { x: 14px; y: parent.height - 1px; width: parent.width - 28px; height: 1px; background: #ffffff14; }
+                Text { x: 20px; height: 100%; vertical-alignment: center; text: r.label; color: white; font-size: 17px; }
+                Text { x: parent.width - self.width - (r.kind == 1 ? 78px : 20px); height: 100%; vertical-alignment: center;
+                    text: r.kind == 3 ? "›" : r.kind == 0 ? "‹   " + r.value + "   ›" : r.value;
+                    color: #d5dbea; font-size: 16px; }
+                TouchArea { clicked => { root.change(i, 2); keys.focus(); } }
+                if r.kind == 1: Rectangle { x: parent.width - 64px; y: (parent.height - 24px) / 2;
+                    width: 44px; height: 24px; border-radius: 12px; background: r.value == "On" ? #2f7cf6 : #4a5268;
+                    Rectangle { x: r.value == "On" ? 22px : 2px; y: 2px; width: 20px; height: 20px;
+                        border-radius: 10px; background: white; animate x { duration: 140ms; } }
+                    TouchArea { clicked => { root.change(i, 2); keys.focus(); } }
+                }
+                if r.kind == 2: Rectangle { x: parent.width * 0.45; width: parent.width * 0.4;
+                    Rectangle { y: (parent.height - 4px) / 2; height: 4px; border-radius: 2px; background: #ffffff33; }
+                    Rectangle { x: 0; y: (parent.height - 4px) / 2; height: 4px; width: parent.width * r.frac; background: accent; }
+                    Rectangle { x: parent.width * r.frac - 9px; y: (parent.height - 18px) / 2; width: 18px; height: 18px;
+                        border-radius: 9px; background: white; }
+                    TouchArea {
+                        moved => { root.slide(i, max(0, min(1, self.mouse-x / self.width))); }
+                        clicked => { root.slide(i, max(0, min(1, self.mouse-x / self.width))); keys.focus(); }
+                    }
+                }
+            }
         }
+        // Live preview: everything hides except the slider being moved.
         for r[i] in root.rows: Rectangle {
-            x: 290px; y: 100px + i * 52px; width: root.width - 340px; height: 44px; border-radius: 8px;
-            background: i == root.cursor ? #ffffff14 : transparent;
-            border-width: i == root.cursor ? 2px : 0px; border-color: accent;
-            Text { x: 16px; text: r.label; color: white; font-size: 18px; height: 100%; vertical-alignment: center; }
-            Text { x: parent.width - self.width - 16px; text: "‹  " + r.value + "  ›"; color: accent;
-                font-size: 18px; height: 100%; vertical-alignment: center; }
-            TouchArea { clicked => { root.change(i, 1); keys.focus(); } }
+            visible: preview && i == root.cursor;
+            x: (root.width - 460px) / 2; y: root.height - 130px; width: 460px; height: 76px;
+            border-radius: 16px; background: #0a0e18e6;
+            Text { x: 24px; y: 14px; text: r.label; color: white; font-size: 15px; }
+            Text { x: parent.width - self.width - 24px; y: 14px; text: r.value; color: white; font-size: 15px; }
+            Rectangle { x: 24px; y: 52px; width: 412px; height: 5px; background: #ffffff33;
+                Rectangle { x: 0; width: parent.width * r.frac; background: accent; }
+                Rectangle { x: parent.width * r.frac - 10px; y: -7px; width: 20px; height: 20px; border-radius: 10px; background: white; }
+            }
         }
     }
 }
