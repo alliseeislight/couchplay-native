@@ -18,6 +18,8 @@ export component App inherits Window {
     in-out property <string> status;
     in-out property <string> steam-key;
     in-out property <string> itch-key;
+    in-out property <string> sgdb-key;
+    callback sgdb-save();
     in-out property <string> steam-state: "Not signed in";
     in property <[Tile]> tiles;
     in property <int> selected;
@@ -150,6 +152,13 @@ export component App inherits Window {
                 LineEdit { placeholder-text: "Paste itch.io API key"; input-type: password; text <=> root.itch-key; }
                 Button { text: "Get key"; clicked => { root.open-url("https://itch.io/user/settings/api-keys"); } }
                 Button { text: "Load itch.io library"; enabled: !busy; clicked => { root.itch-sync(); } }
+            }
+
+            Text { text: "SteamGridDB (square cover art)"; font-size: 20px; color: white; }
+            HorizontalLayout { spacing: 8px;
+                LineEdit { placeholder-text: "Paste SteamGridDB API key"; input-type: password; text <=> root.sgdb-key; }
+                Button { text: "Get free key"; clicked => { root.open-url("https://www.steamgriddb.com/profile/preferences/api"); } }
+                Button { text: "Save"; clicked => { root.sgdb-save(); } }
             }
 
             Text { text: "Epic, GOG, Amazon, Ubisoft, EA and Battle.net sign-in: not built yet.";

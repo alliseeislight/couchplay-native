@@ -125,6 +125,31 @@ pub fn cover(g: &Game, square: bool, width: u32) -> Option<Pixels> {
 
 /// Never cuts a poster: your own square art, else wide art plus title logo,
 /// else the whole poster over a blurred copy of itself.
+/// Community art from SteamGridDB (free key). Works for non-Steam games by name.
+fn sgdb(g: &Game, kind: &str, query: &str, slot: &str) -> Option<Vec<u8>> {
+    let name = key(g, slot);
+    if let Some(saved) = fetch("", &name) {
+        return Some(saved);
+    }
+    let token = format!("Bearer {}", crate::store::get("sgdb_key")?);
+    let get = |path: String| -> Option<serde_json::Value> {
+        ureq::get(&format!("https://www.steamgriddb.com/api/v2/{path}"))
+            .set("Authorization", &token)
+            .timeout(std::time::Duration::from_secs(15))
+            .call().ok()?.into_json().ok()
+    };
+    let owner = if g.source == "Steam" {
+        format!("steam/{}", g.id)
+    } else {
+        let found = get(format!("search/autocomplete/{}", steam::encode(&g.title)))?;
+        let list = found["data"].as_array()?;
+        let exact = list.iter().find(|x| x["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(&g.title)));
+        format!("game/{}", exact.or_else(|| list.first())?["id"].as_u64()?)
+    };
+    let reply = get(format!("{kind}/{owner}?types=static{query}"))?;
+    fetch(reply["data"][0]["url"].as_str()?, &name)
+}
+
 fn square_tile(g: &Game, size: u32) -> Option<image::DynamicImage> {
     use image::imageops::overlay;
     let size = size.min(1024);
@@ -132,6 +157,7 @@ fn square_tile(g: &Game, size: u32) -> Option<image::DynamicImage> {
         ["_square.png", "_square.jpg"].iter()
             .find_map(|end| fs::read(d.join("grid").join(format!("{}{end}", g.id))).ok())
     });
+    let own = own.or_else(|| sgdb(g, "grids", "&dimensions=1024x1024,512x512", "square"));
     if let Some(img) = own.and_then(|b| image::load_from_memory(&b).ok()) {
         return Some(img.resize_to_fill(size, size, FilterType::Lanczos3));
     }
@@ -174,7 +200,8 @@ pub fn logo(g: &Game) -> Option<Pixels> {
 }
 
 pub fn wallpaper(g: &Game, blur: f32) -> Option<Pixels> {
-    let img = image::load_from_memory(&art(g, true)?).ok()?;
+    let bytes = art(g, true).or_else(|| sgdb(g, "heroes", "", "sgdb-hero"))?;
+    let img = image::load_from_memory(&bytes).ok()?;
     let img = fit(img, 3840, 2160);
     Some(pixels(if blur > 0.0 { fit(img, 1600, 1600).blur(blur) } else { img }))
 }

@@ -505,6 +505,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     STATE.with_borrow_mut(|s| s.playtime = local::playtimes());
     let app = App::new()?;
     app.set_steam_key(store::get("steam_key").unwrap_or_default().into());
+    app.set_sgdb_key(store::get("sgdb_key").unwrap_or_default().into());
     app.set_itch_key(store::get("itch_key").unwrap_or_default().into());
     if store::get("steam_id").is_some() {
         app.set_steam_state("Signed in".into());
@@ -634,6 +635,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             store::set("steam_key", &key)?;
             Ok(games)
         });
+    });
+
+    let w = app.as_weak();
+    app.on_sgdb_save(move || {
+        let Some(app) = w.upgrade() else { return };
+        match store::set("sgdb_key", app.get_sgdb_key().trim()) {
+            Ok(()) => app.set_status("Saved. Go to library to load the new art.".into()),
+            Err(e) => app.set_status(e.into()),
+        }
     });
 
     let w = app.as_weak();
