@@ -5,7 +5,7 @@ use std::{fs, io::Read, path::Path};
 
 pub type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 
-fn fetch(url: &str, name: &str) -> Option<Vec<u8>> {
+pub fn fetch(url: &str, name: &str) -> Option<Vec<u8>> {
     let path = dir().join("art").join(name);
     if let Ok(b) = fs::read(&path) {
         return Some(b);
@@ -31,7 +31,7 @@ fn pixels(img: image::DynamicImage) -> Pixels {
     Pixels::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height())
 }
 
-fn key(g: &Game, kind: &str) -> String {
+pub fn key(g: &Game, kind: &str) -> String {
     let safe: String = g.id.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
     format!("{}-{safe}-{kind}-v2", g.source)
 }
@@ -74,7 +74,7 @@ fn store_asset(g: &Game, kind: &str) -> Option<Vec<u8>> {
 }
 
 /// Best quality first: your own Steam grid art, then 2x art, then standard.
-fn art(g: &Game, hero: bool) -> Option<Vec<u8>> {
+pub fn art(g: &Game, hero: bool) -> Option<Vec<u8>> {
     let custom: &[&str] = if hero { &["_hero.png", "_hero.jpg"] } else { &["p.png", "p.jpg"] };
     let own = local::steam_users().iter().find_map(|d| {
         custom.iter().find_map(|end| fs::read(d.join("grid").join(format!("{}{end}", g.id))).ok())
@@ -125,7 +125,7 @@ pub fn cover(g: &Game, square: bool, width: u32) -> Option<Pixels> {
 
 /// Never cuts a poster: your own square art, else wide art plus title logo,
 /// else the whole poster over a blurred copy of itself.
-fn api(path: &str) -> Option<serde_json::Value> {
+pub fn api(path: &str) -> Option<serde_json::Value> {
     let token = format!("Bearer {}", crate::store::get("sgdb_key")?);
     ureq::get(&format!("https://www.steamgriddb.com/api/v2/{path}"))
         .set("Authorization", &token)
@@ -191,35 +191,6 @@ fn sgdb(g: &Game, kind: &str, query: &str, slot: &str) -> Option<Vec<u8>> {
 }
 
 const SQUARE: &str = "&dimensions=1024x1024,512x512";
-
-/// Steps through covers: SteamGridDB matches, crops of your own poster, then automatic.
-pub fn next_cover(g: &Game) -> Result<String, String> {
-    let online: Vec<String> = owners(g).iter().flat_map(|o| urls(o, "grids", SQUARE)).collect();
-    let poster = art(g, false).and_then(|b| image::load_from_memory(&b).ok()).filter(|p| p.height() > p.width());
-    let crops = if poster.is_some() { 5 } else { 0 };
-    let total = online.len() + crops + 1;
-    let slot = format!("pick2_{}_{}", g.source, g.id);
-    let n = crate::store::get(&slot).and_then(|v| v.parse::<usize>().ok()).map_or(0, |n| n + 1) % total;
-    let chosen = dir().join("art").join(key(g, "chosen2"));
-    let label = if n < online.len() {
-        let bytes = fetch(&online[n], &key(g, &format!("choice2-{n}"))).ok_or("Download failed.")?;
-        fs::write(&chosen, bytes).map_err(|e| e.to_string())?;
-        format!("SteamGridDB cover {} of {}", n + 1, online.len())
-    } else if let Some(p) = poster.filter(|_| n < online.len() + crops) {
-        // Slide a square window down the poster: top, upper, middle, lower, bottom.
-        let step = (n - online.len()) as u32;
-        let y = (p.height() - p.width()) * step / 4;
-        p.crop_imm(0, y, p.width(), p.width())
-            .save_with_format(&chosen, image::ImageFormat::Png)
-            .map_err(|e| e.to_string())?;
-        format!("Your poster, crop {} of 5", step + 1)
-    } else {
-        let _ = fs::remove_file(&chosen);
-        "Automatic cover".into()
-    };
-    crate::store::set(&slot, &n.to_string())?;
-    Ok(label)
-}
 
 fn square_tile(g: &Game, size: u32) -> Option<image::DynamicImage> {
     use image::imageops::overlay;

@@ -20,7 +20,31 @@ export component App inherits Window {
     in-out property <string> itch-key;
     in-out property <string> sgdb-key;
     callback sgdb-save();
-    callback next-cover();
+    in-out property <int> editor;
+    in property <string> ed-title;
+    in property <string> ed-info;
+    in property <string> ed-status;
+    in-out property <string> query;
+    in property <[string]> results;
+    in property <[Tile]> thumbs;
+    in-out property <int> ed-cursor;
+    in property <image> crop-image;
+    in property <float> crop-w: 1;
+    in property <float> crop-h: 1;
+    in-out property <float> crop-x;
+    in-out property <float> crop-y;
+    in-out property <float> zoom: 1;
+    out property <int> columns: max(1, floor((self.width - 96px) / 190px));
+    callback edit-cover();
+    callback ed-search();
+    callback ed-choose(int);
+    callback ed-own();
+    callback ed-reset();
+    callback ed-save();
+    callback ed-back();
+    callback ed-step(int, int);
+    callback ed-confirm();
+    callback ed-zoom(float);
     in-out property <string> steam-state: "Not signed in";
     in property <[Tile]> tiles;
     in property <int> selected;
@@ -98,6 +122,17 @@ export component App inherits Window {
         key-pressed(e) => {
             if (signing-in) { return reject; }
             if (e.text == Key.F11) { root.toggle-full(); }
+            else if (editor > 0) {
+                if (e.text == Key.LeftArrow) { root.ed-step(-1, 0); }
+                else if (e.text == Key.RightArrow) { root.ed-step(1, 0); }
+                else if (e.text == Key.UpArrow) { root.ed-step(0, -1); }
+                else if (e.text == Key.DownArrow) { root.ed-step(0, 1); }
+                else if (e.text == Key.Return) { root.ed-confirm(); }
+                else if (e.text == Key.Escape) { root.ed-back(); }
+                else if (e.text == "+" || e.text == "=") { root.ed-zoom(0.1); }
+                else if (e.text == "-") { root.ed-zoom(-0.1); }
+                else { return reject; }
+            }
             else if (in-settings) {
                 if (e.text == Key.LeftArrow) { root.nav(-1, 0); }
                 else if (e.text == Key.RightArrow) { root.nav(1, 0); }
@@ -116,7 +151,7 @@ export component App inherits Window {
                 else if (e.text == Key.Escape) { root.close-panel(); }
                 else { return reject; }
             }
-            else if (e.text == "c") { root.next-cover(); }
+            else if (e.text == "c") { root.edit-cover(); }
             else if (e.text == "f") { root.open-panel(1); }
             else if (e.text == "t") { root.open-panel(2); }
             else if (e.text == Key.LeftArrow) { root.move(-1); }
@@ -337,6 +372,72 @@ export component App inherits Window {
             }
         }
     }
+    if editor > 0 && !signing-in: Rectangle {
+        background: #070b16fa;
+        TouchArea { }
+        Text { x: 48px; y: 28px; text: ed-title; font-size: 28px; color: white; }
+        Text { x: 48px; y: 68px; text: ed-info; font-size: 14px; color: #aeb6c8; }
+        HorizontalLayout { x: parent.width - self.preferred-width - 32px; y: 30px; height: 34px; width: self.preferred-width; spacing: 8px;
+            Button { text: "Crop my poster"; clicked => { root.ed-own(); keys.focus(); } }
+            Button { text: "Automatic"; clicked => { root.ed-reset(); keys.focus(); } }
+            Button { text: "Back"; clicked => { root.ed-back(); keys.focus(); } }
+        }
+        HorizontalLayout { x: 48px; y: 100px; width: min(620px, parent.width - 96px); height: 36px; spacing: 8px;
+            LineEdit { text <=> root.query; placeholder-text: "Game name"; accepted => { root.ed-search(); keys.focus(); } }
+            Button { text: "Search"; clicked => { root.ed-search(); keys.focus(); } }
+        }
+        Text { x: 48px; y: 148px; text: ed-status; color: #ffd479; }
+        if editor == 1: Rectangle {
+            x: 48px; y: 180px; width: min(620px, parent.width - 96px); height: parent.height - 190px;
+            for name[i] in root.results: Rectangle {
+                x: 0; y: i * 48px; width: parent.width; height: 44px; border-radius: 8px;
+                background: #ffffff0d; border-width: i == root.ed-cursor ? 2px : 0px; border-color: white;
+                Text { x: 16px; width: parent.width - 32px; height: 100%; vertical-alignment: center; overflow: elide;
+                    text: name; color: white; font-size: 17px; }
+                TouchArea { clicked => { root.ed-choose(i); keys.focus(); } }
+            }
+        }
+        if editor == 2: Rectangle {
+            x: 48px; y: 180px; width: parent.width - 96px; height: parent.height - 190px; clip: true;
+            for t[i] in root.thumbs: Rectangle {
+                x: mod(i, root.columns) * 190px;
+                y: (floor(i / root.columns) - max(0, floor(root.ed-cursor / root.columns) - 1)) * 212px;
+                width: 180px; height: 204px;
+                Rectangle { y: 0; width: 180px; height: 180px; background: #ffffff0d; border-radius: 8px;
+                    border-width: i == root.ed-cursor ? 3px : 0px; border-color: accent;
+                    if t.has-cover: Image { width: 174px; height: 174px; source: t.cover; image-fit: contain; }
+                }
+                Text { y: 184px; text: t.title; color: #aeb6c8; font-size: 12px; }
+                TouchArea { clicked => { root.ed-choose(i); keys.focus(); } }
+            }
+        }
+        if editor == 3: Rectangle {
+            property <length> box: min(460px, parent.height - 290px);
+            property <float> scale: (self.box / 1px) / min(crop-w, crop-h) * zoom;
+            property <length> iw: crop-w * scale * 1px;
+            property <length> ih: crop-h * scale * 1px;
+            x: (parent.width - self.width) / 2; y: 180px; width: self.box; height: self.box + 60px;
+            Rectangle { y: 0; width: parent.box; height: parent.box; clip: true; border-width: 3px; border-color: white;
+                Image { width: iw; height: ih; x: -(iw - parent.width) * crop-x; y: -(ih - parent.height) * crop-y;
+                    source: crop-image; }
+                TouchArea {
+                    property <float> from-x;
+                    property <float> from-y;
+                    changed pressed => { if (self.pressed) { self.from-x = crop-x; self.from-y = crop-y; } }
+                    moved => {
+                        if (iw > self.width + 1px) { crop-x = max(0, min(1, self.from-x - (self.mouse-x - self.pressed-x) / (iw - self.width))); }
+                        if (ih > self.height + 1px) { crop-y = max(0, min(1, self.from-y - (self.mouse-y - self.pressed-y) / (ih - self.height))); }
+                    }
+                }
+            }
+            HorizontalLayout { y: parent.box + 16px; height: 36px; spacing: 8px; alignment: center;
+                Button { text: "Zoom −"; clicked => { root.ed-zoom(-0.1); keys.focus(); } }
+                Button { text: "Zoom +"; clicked => { root.ed-zoom(0.1); keys.focus(); } }
+                Button { text: "Save cover"; clicked => { root.ed-save(); keys.focus(); } }
+            }
+        }
+    }
+
     // Start-up screen.
     Rectangle {
         background: @linear-gradient(160deg, #13214a 0%, #05070d 75%);

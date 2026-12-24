@@ -1,4 +1,5 @@
 mod art;
+mod editor;
 mod itch;
 mod local;
 mod profile;
@@ -461,35 +462,20 @@ fn load_profile(app: &App) {
     });
 }
 
-fn change_cover(app: &App) {
-    let Some((index, library, g)) =
-        STATE.with_borrow(|s| s.games.get(s.index).cloned().map(|g| (s.index, s.library, g)))
-    else {
-        return;
-    };
+fn edit_cover(app: &App) {
+    let found = STATE.with_borrow(|s| {
+        s.games.get(s.index).map(|g| {
+            let played = s.playtime.get(&g.id)
+                .map_or("not played yet".into(), |m| format!("{}h {}m played", m / 60, m % 60));
+            (g.clone(), format!("{}  •  ID {}  •  {played}", g.source, g.id))
+        })
+    });
+    let Some((game, details)) = found else { return };
     if settings::value("shape") != "Square" {
-        return app.set_status("Change cover works with square cards.".into());
+        return app.set_status("Cover editing works with square cards.".into());
     }
     sound::confirm();
-    app.set_status("Finding covers…".into());
-    let weak = app.as_weak();
-    thread::spawn(move || {
-        let result = art::next_cover(&g);
-        let px = result.as_ref().ok().and_then(|_| art::cover(&g, true, 768));
-        let _ = weak.upgrade_in_event_loop(move |app| {
-            match result {
-                Ok(text) => app.set_status(text.into()),
-                Err(e) => app.set_status(e.into()),
-            }
-            if let (Some(px), true) = (px, STATE.with_borrow(|s| s.library) == library) {
-                if let Some(mut tile) = app.get_tiles().row_data(index) {
-                    tile.cover = Image::from_rgba8(px);
-                    tile.has_cover = true;
-                    app.get_tiles().set_row_data(index, tile);
-                }
-            }
-        });
-    });
+    editor::open(app, game, details);
 }
 
 fn step(app: &App, by: i32) {
@@ -668,12 +654,26 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     });
 
-    let w = app.as_weak();
-    app.on_next_cover(move || {
-        if let Some(app) = w.upgrade() {
-            change_cover(&app);
-        }
-    });
+    macro_rules! on {
+        ($setter:ident, |$app:ident $(, $arg:ident)*| $body:expr) => {
+            let w = app.as_weak();
+            app.$setter(move |$($arg),*| {
+                if let Some($app) = w.upgrade() {
+                    $body;
+                }
+            });
+        };
+    }
+    on!(on_edit_cover, |a| edit_cover(&a));
+    on!(on_ed_search, |a| editor::search(&a));
+    on!(on_ed_choose, |a, i| editor::choose(&a, i as usize));
+    on!(on_ed_own, |a| editor::own_poster(&a));
+    on!(on_ed_back, |a| editor::back(&a));
+    on!(on_ed_step, |a, x, y| editor::step(&a, x, y));
+    on!(on_ed_zoom, |a, by| editor::zoom(&a, by));
+    on!(on_ed_reset, |a| { editor::reset(&a); reload(&a) });
+    on!(on_ed_save, |a| if editor::save(&a) { reload(&a) });
+    on!(on_ed_confirm, |a| if editor::confirm(&a) { reload(&a) });
 
     let w = app.as_weak();
     app.on_sgdb_save(move || {
@@ -761,6 +761,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }
                 continue;
             }
+            if app.get_editor() > 0 {
+                match button {
+                    gilrs::Button::DPadLeft => editor::step(&app, -1, 0),
+                    gilrs::Button::DPadRight => editor::step(&app, 1, 0),
+                    gilrs::Button::DPadUp => editor::step(&app, 0, -1),
+                    gilrs::Button::DPadDown => editor::step(&app, 0, 1),
+                    gilrs::Button::LeftTrigger => editor::zoom(&app, -0.1),
+                    gilrs::Button::RightTrigger => editor::zoom(&app, 0.1),
+                    gilrs::Button::West => editor::own_poster(&app),
+                    gilrs::Button::East => editor::back(&app),
+                    gilrs::Button::South => {
+                        if editor::confirm(&app) {
+                            reload(&app);
+                        }
+                    }
+                    _ => {}
+                }
+                continue;
+            }
             if app.get_in_settings() {
                 let tab = app.get_tab();
                 match button {
@@ -790,7 +809,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 continue;
             }
             match button {
-                gilrs::Button::Select => change_cover(&app),
+                gilrs::Button::Select => edit_cover(&app),
                 gilrs::Button::West => open_panel(&app, 2),
                 gilrs::Button::North => open_panel(&app, 1),
                 gilrs::Button::DPadLeft => step(&app, -1),
