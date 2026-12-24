@@ -21,18 +21,15 @@
 
 ## Demo
 
-<p align="center">
-  <a href="https://github.com/alliseeislight/couchplay-native/blob/master/assets/demo.mp4" title="Play the full demo with sound">
-    <img src="assets/demo-preview.webp" alt="CouchPlay demo — animated preview" width="960">
-  </a>
-</p>
+<div align="center">
+
+https://github.com/user-attachments/assets/041ab729-9b2d-444e-b169-49b6a89eda61
+
+</div>
 
 <p align="center">
-  <sub>Looping preview · click to <a href="https://github.com/alliseeislight/couchplay-native/blob/master/assets/demo.mp4">watch the full 28-second demo with sound</a> or <a href="https://github.com/alliseeislight/couchplay-native/raw/master/assets/demo.mp4">download the MP4</a></sub>
+  <sub>28-second walkthrough · click play, then unmute for sound · <a href="assets/demo.mp4">download the MP4</a></sub>
 </p>
-
-> [!TIP]
-> GitHub doesn't allow inline `<video>` players in READMEs, so the looping preview above is generated from the demo itself. Click it to watch the full recording.
 
 ---
 
