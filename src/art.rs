@@ -116,24 +116,61 @@ fn fit(img: image::DynamicImage, w: u32, h: u32) -> image::DynamicImage {
 }
 
 pub fn cover(g: &Game, square: bool, width: u32) -> Option<Pixels> {
+    if square {
+        return square_tile(g, width).map(pixels);
+    }
     let img = image::load_from_memory(&art(g, false)?).ok()?;
-    // Crop first, then size to the pixels the card really covers on screen.
-    let side = img.width().min(img.height());
-    let img = if square {
-        img.crop_imm((img.width() - side) / 2, (img.height() - side) / 2, side, side)
-    } else {
-        img
-    };
     Some(pixels(fit(img, width, width * 3 / 2)))
+}
+
+/// Never cuts a poster: your own square art, else wide art plus title logo,
+/// else the whole poster over a blurred copy of itself.
+fn square_tile(g: &Game, size: u32) -> Option<image::DynamicImage> {
+    use image::imageops::overlay;
+    let size = size.min(1024);
+    let own = local::steam_users().iter().find_map(|d| {
+        ["_square.png", "_square.jpg"].iter()
+            .find_map(|end| fs::read(d.join("grid").join(format!("{}{end}", g.id))).ok())
+    });
+    if let Some(img) = own.and_then(|b| image::load_from_memory(&b).ok()) {
+        return Some(img.resize_to_fill(size, size, FilterType::Lanczos3));
+    }
+    let load = |b: Option<Vec<u8>>| b.and_then(|b| image::load_from_memory(&b).ok());
+    if let (Some(hero), Some(logo)) = (load(art(g, true)), load(logo_bytes(g))) {
+        let mut tile = hero.resize_to_fill(size, size, FilterType::Lanczos3).to_rgba8();
+        // Darken the lower part so the logo stays readable.
+        for (_, y, p) in tile.enumerate_pixels_mut() {
+            let shade = 1.0 - 0.7 * ((y as f32 / size as f32 - 0.4) / 0.6).max(0.0);
+            for c in 0..3 {
+                p[c] = (p[c] as f32 * shade) as u8;
+            }
+        }
+        let logo = logo.resize(size * 86 / 100, size * 38 / 100, FilterType::Lanczos3).to_rgba8();
+        let x = (size - logo.width()) / 2;
+        let y = size - logo.height() - size * 7 / 100;
+        overlay(&mut tile, &logo, x.into(), y.into());
+        return Some(tile.into());
+    }
+    let poster = load(art(g, false))?;
+    let back = poster.resize_to_fill(96, 96, FilterType::Triangle).blur(5.0).brighten(-40);
+    let mut tile = back.resize_exact(size, size, FilterType::Triangle).to_rgba8();
+    let front = poster.resize(size, size, FilterType::Lanczos3).to_rgba8();
+    let x = (size - front.width()) / 2;
+    let y = (size - front.height()) / 2;
+    overlay(&mut tile, &front, x.into(), y.into());
+    Some(tile.into())
+}
+
+fn logo_bytes(g: &Game) -> Option<Vec<u8>> {
+    let id = if g.source == "Steam" { g.id.clone() } else { profile::find_app(&g.title)? };
+    let found = steam::game(&id, &g.title, true);
+    let url = found.hero.replace("library_hero.jpg", "logo.png");
+    local(&found, "logo.png").or_else(|| fetch(&url, &key(&found, "logo")))
 }
 
 /// The game's transparent title logo, if Steam has one.
 pub fn logo(g: &Game) -> Option<Pixels> {
-    let id = if g.source == "Steam" { g.id.clone() } else { profile::find_app(&g.title)? };
-    let found = steam::game(&id, &g.title, true);
-    let url = found.hero.replace("library_hero.jpg", "logo.png");
-    let b = local(&found, "logo.png").or_else(|| fetch(&url, &key(&found, "logo")))?;
-    Some(pixels(fit(image::load_from_memory(&b).ok()?, 960, 480)))
+    Some(pixels(fit(image::load_from_memory(&logo_bytes(g)?).ok()?, 960, 480)))
 }
 
 pub fn wallpaper(g: &Game, blur: f32) -> Option<Pixels> {

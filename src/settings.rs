@@ -14,7 +14,7 @@ use Kind::*;
 const SHOW: Kind = Choice(&["On", "Off"]);
 
 pub const ALL: &[(usize, &str, &str, Kind)] = &[
-    (0, "layout", "Home layout", Choice(&["PS5", "Classic"])),
+    (0, "layout", "Home layout", Choice(&["Classic", "PS5"])),
     (0, "drift", "Moving background", SHOW),
     (0, "accent", "Accent colour", Choice(&["White", "Blue", "Red", "Green", "Purple", "Pink", "Orange", "Yellow", "Cyan"])),
     (0, "shape", "Game card shape", Choice(&["Square", "Tall"])),

@@ -37,6 +37,8 @@ pub fn steam_id() -> Option<String> {
         local::pairs(&text, |stack, key, value| {
             if key.eq_ignore_ascii_case("MostRecent") && value == "1" {
                 found = stack.last().cloned();
+            } else if key == "PersonaName" && found.is_none() {
+                found = stack.last().cloned();
             }
         });
         found
