@@ -46,13 +46,19 @@ fn current(turn: u64) -> bool {
 pub fn open(app: &App, game: Game, details: String) {
     app.set_ed_title(game.title.clone().into());
     app.set_ed_info(details.into());
-    app.set_query(game.title.replace('_', " ").into());
+    app.set_query(base_title(&game.title).replace('_', " ").into());
     ED.with_borrow_mut(|e| {
         e.game = Some(game);
         e.picked = None;
     });
     app.set_ed_tab(0);
-    search(app);
+    let steam = ED.with_borrow(|e| e.game.as_ref().is_some_and(|g| g.source == "Steam"));
+    if steam {
+        // No name guessing: go straight to this game's own artwork.
+        show_art(app, EXACT);
+    } else {
+        search(app);
+    }
 }
 
 /// Step 1: games whose name matches the search box.
@@ -71,14 +77,23 @@ pub fn search(app: &App) {
     let weak = app.as_weak();
     thread::spawn(move || {
         let reply = art::api(&format!("search/autocomplete/{}", crate::steam::encode(&query)));
-        let found: Vec<(u64, String)> = reply
+        let mut found: Vec<(u64, String, String)> = reply
             .as_ref()
             .and_then(|v| v["data"].as_array())
             .into_iter()
             .flatten()
-            .filter_map(|g| Some((g["id"].as_u64()?, g["name"].as_str()?.to_string())))
+            .filter_map(|g| {
+                let name = g["name"].as_str()?.to_string();
+                // Unix seconds to an approximate year.
+                let label = match g["release_date"].as_i64() {
+                    Some(t) => format!("{name}  ({})", 1970 + t / 31_556_952),
+                    None => name.clone(),
+                };
+                Some((g["id"].as_u64()?, name, label))
+            })
             .take(8)
             .collect();
+        found.sort_by_key(|f| plain(&f.1) != plain(&query));
         let _ = weak.upgrade_in_event_loop(move |app| {
             if !current(turn) {
                 return;
@@ -91,7 +106,7 @@ pub fn search(app: &App) {
             // ID 0 means: skip SteamGridDB and show Steam's images only.
             let mut ids: Vec<u64> = found.iter().map(|f| f.0).collect();
             let mut all: Vec<String> = found.iter().map(|f| f.1.clone()).collect();
-            let mut names: Vec<SharedString> = all.iter().map(|n| n.as_str().into()).collect();
+            let mut names: Vec<SharedString> = found.iter().map(|f| f.2.as_str().into()).collect();
             ids.push(0);
             all.push(app.get_query().into());
             names.push("Steam images only".into());
@@ -99,6 +114,29 @@ pub fn search(app: &App) {
             app.set_results(ModelRc::from(Rc::new(VecModel::from(names))));
         });
     });
+}
+
+/// Marks "this exact game", looked up by Steam ID instead of by a name search.
+const EXACT: u64 = u64::MAX;
+
+/// The title without test-build suffixes, which art sites don't list.
+fn base_title(title: &str) -> &str {
+    [" Playtest", " Demo"].iter().find_map(|s| title.strip_suffix(s)).unwrap_or(title)
+}
+
+fn plain(s: &str) -> String {
+    s.chars().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase()
+}
+
+/// The Steam app for this game and no other: exact full name only.
+fn exact_app(game: &Game) -> Option<String> {
+    let base = base_title(&game.title);
+    let main = || crate::profile::find_app(base);
+    match game.source.as_str() {
+        "Steam" if base == game.title => Some(game.id.clone()),
+        "Steam" => main().or_else(|| Some(game.id.clone())),
+        _ => main(),
+    }
 }
 
 /// (label, small preview address, full image address)
@@ -111,19 +149,20 @@ fn gather(game: &Game, id: u64, name: &str, which: i32) -> Vec<Art> {
         3 => &["logos"],
         _ => &["grids", "heroes"],
     };
-    let appid = crate::profile::find_app(name)
-        .or_else(|| (game.source == "Steam").then(|| game.id.clone()));
-    let mut owners = Vec::new();
-    if id > 0 {
-        owners.push(format!("game/{id}"));
-    }
-    owners.extend(appid.as_ref().map(|a| format!("steam/{a}")));
+    // Steam art is used only when the chosen result really is this game.
+    let same = id == EXACT || id == 0 || plain(name) == plain(base_title(&game.title));
+    let appid = same.then(|| exact_app(game)).flatten();
+    let owners: Vec<String> = match id {
+        EXACT => appid.iter().map(|a| format!("steam/{a}")).collect(),
+        0 => Vec::new(),
+        _ => vec![format!("game/{id}")],
+    };
 
     let mut out: Vec<Art> = Vec::new();
     for kind in kinds {
         for owner in &owners {
             for page in 0..2 {
-                let reply = art::api(&format!("{kind}/{owner}?types=static&limit=50&page={page}"));
+                let reply = art::api(&format!("{kind}/{owner}?types=static&nsfw=false&humor=false&limit=50&page={page}"));
                 let items = reply.as_ref().and_then(|v| v["data"].as_array()).cloned().unwrap_or_default();
                 for a in &items {
                     let (Some(thumb), Some(url)) = (a["thumb"].as_str(), a["url"].as_str()) else { continue };
@@ -148,18 +187,6 @@ fn gather(game: &Game, id: u64, name: &str, which: i32) -> Vec<Art> {
     };
     for file in files {
         out.push(("Steam".into(), format!("{cdn}/{file}"), format!("{cdn}/{file}")));
-    }
-    if which != 3 {
-        let reply: Option<serde_json::Value> = ureq::get("https://store.steampowered.com/api/appdetails")
-            .query("appids", &appid)
-            .timeout(std::time::Duration::from_secs(15))
-            .call().ok().and_then(|r| r.into_json().ok());
-        let shots = reply.as_ref().and_then(|v| v[&appid]["data"]["screenshots"].as_array());
-        for shot in shots.into_iter().flatten() {
-            if let (Some(thumb), Some(url)) = (shot["path_thumbnail"].as_str(), shot["path_full"].as_str()) {
-                out.push(("Screenshot".into(), thumb.into(), url.into()));
-            }
-        }
     }
     out
 }
