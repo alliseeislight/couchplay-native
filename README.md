@@ -22,13 +22,13 @@
 ## Demo
 
 <p align="center">
-  <a href="https://github.com/alliseeislight/couchplay-native/raw/master/assets/demo.mp4" title="Play the full 1080p demo">
+  <a href="https://github.com/alliseeislight/couchplay-native/blob/master/assets/demo.mp4" title="Play the full demo with sound">
     <img src="assets/demo-preview.webp" alt="CouchPlay demo — animated preview" width="960">
   </a>
 </p>
 
 <p align="center">
-  <sub>Live preview · click to play the <a href="https://github.com/alliseeislight/couchplay-native/raw/master/assets/demo.mp4">full 27-second 1080p video</a> or <a href="assets/demo.mp4">download the MP4</a></sub>
+  <sub>Looping preview · click to <a href="https://github.com/alliseeislight/couchplay-native/blob/master/assets/demo.mp4">watch the full 28-second demo with sound</a> or <a href="https://github.com/alliseeislight/couchplay-native/raw/master/assets/demo.mp4">download the MP4</a></sub>
 </p>
 
 > [!TIP]
