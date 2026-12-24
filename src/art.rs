@@ -134,7 +134,7 @@ fn api(path: &str) -> Option<serde_json::Value> {
 }
 
 /// SteamGridDB entries that could be this game. Strict mode rejects weak name matches.
-fn owners(g: &Game, strict: bool) -> Vec<String> {
+fn owners(g: &Game) -> Vec<String> {
     if g.source == "Steam" {
         return vec![format!("steam/{}", g.id)];
     }
@@ -153,15 +153,18 @@ fn owners(g: &Game, strict: bool) -> Vec<String> {
         let Some(found) = api(&format!("search/autocomplete/{}", steam::encode(&q))) else { continue };
         let words: Vec<String> = q.to_lowercase()
             .split(|c: char| !c.is_alphanumeric())
-            .filter(|w| !w.is_empty())
+            .filter(|w| !["", "and", "the", "of", "a"].contains(w))
             .map(String::from)
             .collect();
         for item in found["data"].as_array().into_iter().flatten().take(5) {
             let other = item["name"].as_str().unwrap_or("").to_lowercase();
-            let hits = words.iter().filter(|w| other.contains(w.as_str())).count();
+            let theirs: Vec<&str> = other.split(|c: char| !c.is_alphanumeric()).collect();
+            let hits = words.iter()
+                .filter(|w| theirs.iter().any(|t| t == w || t.strip_suffix('s') == Some(w.as_str())))
+                .count();
             if let Some(id) = item["id"].as_u64() {
                 let owner = format!("game/{id}");
-                if (!strict || hits * 5 >= words.len() * 3) && !out.contains(&owner) {
+                if hits * 3 >= words.len() * 2 && !out.contains(&owner) {
                     out.push(owner);
                 }
             }
@@ -183,28 +186,39 @@ fn sgdb(g: &Game, kind: &str, query: &str, slot: &str) -> Option<Vec<u8>> {
     if let Some(saved) = fetch("", &name) {
         return Some(saved);
     }
-    let url = owners(g, true).iter().find_map(|o| urls(o, kind, query).into_iter().next())?;
+    let url = owners(g).iter().find_map(|o| urls(o, kind, query).into_iter().next())?;
     fetch(&url, &name)
 }
 
 const SQUARE: &str = "&dimensions=1024x1024,512x512";
 
-/// Saves the next available square cover as this game's choice.
+/// Steps through covers: SteamGridDB matches, crops of your own poster, then automatic.
 pub fn next_cover(g: &Game) -> Result<String, String> {
-    if crate::store::get("sgdb_key").is_none() {
-        return Err("Add your SteamGridDB key first.".into());
-    }
-    let mut all: Vec<String> = owners(g, false).iter().flat_map(|o| urls(o, "grids", SQUARE)).collect();
-    all.dedup();
-    if all.is_empty() {
-        return Err("SteamGridDB has no square cover for this game.".into());
-    }
-    let slot = format!("pick_{}_{}", g.source, g.id);
-    let n = crate::store::get(&slot).and_then(|v| v.parse::<usize>().ok()).map_or(0, |n| n + 1) % all.len();
-    let bytes = fetch(&all[n], &key(g, &format!("choice{n}"))).ok_or("Download failed.")?;
-    fs::write(dir().join("art").join(key(g, "chosen")), bytes).map_err(|e| e.to_string())?;
+    let online: Vec<String> = owners(g).iter().flat_map(|o| urls(o, "grids", SQUARE)).collect();
+    let poster = art(g, false).and_then(|b| image::load_from_memory(&b).ok()).filter(|p| p.height() > p.width());
+    let crops = if poster.is_some() { 5 } else { 0 };
+    let total = online.len() + crops + 1;
+    let slot = format!("pick2_{}_{}", g.source, g.id);
+    let n = crate::store::get(&slot).and_then(|v| v.parse::<usize>().ok()).map_or(0, |n| n + 1) % total;
+    let chosen = dir().join("art").join(key(g, "chosen2"));
+    let label = if n < online.len() {
+        let bytes = fetch(&online[n], &key(g, &format!("choice2-{n}"))).ok_or("Download failed.")?;
+        fs::write(&chosen, bytes).map_err(|e| e.to_string())?;
+        format!("SteamGridDB cover {} of {}", n + 1, online.len())
+    } else if let Some(p) = poster.filter(|_| n < online.len() + crops) {
+        // Slide a square window down the poster: top, upper, middle, lower, bottom.
+        let step = (n - online.len()) as u32;
+        let y = (p.height() - p.width()) * step / 4;
+        p.crop_imm(0, y, p.width(), p.width())
+            .save_with_format(&chosen, image::ImageFormat::Png)
+            .map_err(|e| e.to_string())?;
+        format!("Your poster, crop {} of 5", step + 1)
+    } else {
+        let _ = fs::remove_file(&chosen);
+        "Automatic cover".into()
+    };
     crate::store::set(&slot, &n.to_string())?;
-    Ok(format!("Cover {} of {}", n + 1, all.len()))
+    Ok(label)
 }
 
 fn square_tile(g: &Game, size: u32) -> Option<image::DynamicImage> {
@@ -214,16 +228,16 @@ fn square_tile(g: &Game, size: u32) -> Option<image::DynamicImage> {
         ["_square.png", "_square.jpg"].iter()
             .find_map(|end| fs::read(d.join("grid").join(format!("{}{end}", g.id))).ok())
     });
-    let own = fetch("", &key(g, "chosen"))
+    let own = fetch("", &key(g, "chosen2"))
         .or(own)
-        .or_else(|| sgdb(g, "grids", SQUARE, "square2"));
+        .or_else(|| sgdb(g, "grids", SQUARE, "square3"));
     if let Some(img) = own.and_then(|b| image::load_from_memory(&b).ok()) {
         return Some(img.resize_to_fill(size, size, FilterType::Lanczos3));
     }
     let load = |b: Option<Vec<u8>>| b.and_then(|b| image::load_from_memory(&b).ok());
     if let (Some(hero), Some(logo)) = (
-        load(art(g, true).or_else(|| sgdb(g, "heroes", "", "sgdb-hero2"))),
-        load(logo_bytes(g).or_else(|| sgdb(g, "logos", "", "sgdb-logo"))),
+        load(art(g, true).or_else(|| sgdb(g, "heroes", "", "sgdb-hero3"))),
+        load(logo_bytes(g).or_else(|| sgdb(g, "logos", "", "sgdb-logo2"))),
     ) {
         let mut tile = hero.resize_to_fill(size, size, FilterType::Lanczos3).to_rgba8();
         // Darken the lower part so the logo stays readable.
@@ -262,7 +276,7 @@ pub fn logo(g: &Game) -> Option<Pixels> {
 }
 
 pub fn wallpaper(g: &Game, blur: f32) -> Option<Pixels> {
-    let bytes = art(g, true).or_else(|| sgdb(g, "heroes", "", "sgdb-hero2"))?;
+    let bytes = art(g, true).or_else(|| sgdb(g, "heroes", "", "sgdb-hero3"))?;
     let img = image::load_from_memory(&bytes).ok()?;
     let img = fit(img, 3840, 2160);
     Some(pixels(if blur > 0.0 { fit(img, 1600, 1600).blur(blur) } else { img }))
