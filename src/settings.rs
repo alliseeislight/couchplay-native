@@ -14,6 +14,8 @@ use Kind::*;
 const SHOW: Kind = Choice(&["On", "Off"]);
 
 pub const ALL: &[(usize, &str, &str, Kind)] = &[
+    (0, "layout", "Home layout", Choice(&["PS5", "Classic"])),
+    (0, "drift", "Moving background", SHOW),
     (0, "accent", "Accent colour", Choice(&["White", "Blue", "Red", "Green", "Purple", "Pink", "Orange", "Yellow", "Cyan"])),
     (0, "shape", "Game card shape", Choice(&["Square", "Tall"])),
     (0, "card_size", "Game card size", Slider(60.0, 160.0, 10.0, 100.0, "%")),
@@ -29,7 +31,7 @@ pub const ALL: &[(usize, &str, &str, Kind)] = &[
     (1, "info", "Playtime and achievements", SHOW),
     (1, "hints", "Button hints", SHOW),
     (2, "volume", "Interface volume", Slider(0.0, 100.0, 10.0, 60.0, "%")),
-    (3, "fullscreen", "Full screen", Choice(&["Off", "On"])),
+    (3, "start_full", "Full screen", Choice(&["On", "Off"])),
     (3, "clock", "Clock", SHOW),
     (3, "hours", "Time format", Choice(&["24-hour", "12-hour"])),
     (3, "date", "Date", SHOW),

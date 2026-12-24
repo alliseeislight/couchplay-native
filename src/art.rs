@@ -127,6 +127,15 @@ pub fn cover(g: &Game, square: bool, width: u32) -> Option<Pixels> {
     Some(pixels(fit(img, width, width * 3 / 2)))
 }
 
+/// The game's transparent title logo, if Steam has one.
+pub fn logo(g: &Game) -> Option<Pixels> {
+    let id = if g.source == "Steam" { g.id.clone() } else { profile::find_app(&g.title)? };
+    let found = steam::game(&id, &g.title, true);
+    let url = found.hero.replace("library_hero.jpg", "logo.png");
+    let b = local(&found, "logo.png").or_else(|| fetch(&url, &key(&found, "logo")))?;
+    Some(pixels(fit(image::load_from_memory(&b).ok()?, 960, 480)))
+}
+
 pub fn wallpaper(g: &Game, blur: f32) -> Option<Pixels> {
     let img = image::load_from_memory(&art(g, true)?).ok()?;
     let img = fit(img, 3840, 2160);

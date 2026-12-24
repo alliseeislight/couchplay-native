@@ -105,7 +105,9 @@ fn apply(app: &App) {
     app.set_show_title(v("title") == "On");
     app.set_show_info(v("info") == "On");
     app.set_show_hints(v("hints") == "On");
-    app.window().set_fullscreen(v("fullscreen") == "On");
+    app.window().set_fullscreen(v("start_full") == "On" && !std::env::args().any(|a| a == "--windowed"));
+    app.set_ps5(v("layout") == "PS5");
+    app.set_moving(v("drift") == "On");
     tick_clock(app);
 
     let tab = STATE.with_borrow(|s| {
@@ -161,7 +163,7 @@ fn changed(app: &App, key: &str) {
     match key {
         "shape" | "sort" => reload(app),
         "blur_px" => focus(app),
-        "card_size" | "fullscreen" => {
+        "card_size" | "start_full" => {
             // Old pictures stay up until the sharper ones arrive.
             STATE.with_borrow_mut(|s| {
                 s.requested.clear();
@@ -298,6 +300,7 @@ fn focus(app: &App) {
         (current, s.generation, time)
     });
     set_stats(app, vec![row("Time played", time.as_str())]);
+    app.set_game_logo(Image::default());
     let Some(g) = current else { return };
 
     // Wait until scrolling pauses before fetching anything heavy.
@@ -323,6 +326,15 @@ fn focus(app: &App) {
                     }
                     app.set_show_a(s.show_a);
                 })
+            });
+        });
+        let (logo_game, logo_weak) = (g.clone(), weak.clone());
+        thread::spawn(move || {
+            let Some(px) = art::logo(&logo_game) else { return };
+            let _ = logo_weak.upgrade_in_event_loop(move |app| {
+                if STATE.with_borrow(|s| s.generation) == generation {
+                    app.set_game_logo(Image::from_rgba8(px));
+                }
             });
         });
         thread::spawn(move || {
@@ -581,8 +593,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let w = app.as_weak();
     app.on_toggle_full(move || {
         if let Some(app) = w.upgrade() {
-            settings::cycle("fullscreen", 1);
-            apply(&app);
+            let full = !app.window().is_fullscreen();
+            app.window().set_fullscreen(full);
         }
     });
 
@@ -741,6 +753,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
+    sound::play(&[523.0, 659.0, 784.0]);
+    let w = app.as_weak();
+    slint::Timer::single_shot(Duration::from_millis(1600), move || {
+        if let Some(app) = w.upgrade() {
+            app.set_splash(false);
+        }
+    });
     app.run()?;
     Ok(())
 }

@@ -30,6 +30,11 @@ export component App inherits Window {
 
     in property <[Setting]> rows;
     in property <bool> preview;
+    in property <bool> ps5: true;
+    in property <bool> moving: true;
+    in property <bool> splash: true;
+    in property <image> game-logo;
+    property <float> drift: moving ? (sin(animation-tick() / 45s * 360deg) + 1) / 2 : 0;
     callback slide(int, float);
     in property <[string]> tabs;
     in-out property <bool> in-settings;
@@ -80,9 +85,9 @@ export component App inherits Window {
     callback move(int);
     callback launch();
 
-    Image { width: 100%; height: 100%; source: wall-a; image-fit: cover;
+    Image { x: -parent.width * 0.025 * drift; y: -parent.height * 0.025 * drift; width: parent.width * (1 + 0.05 * drift); height: parent.height * (1 + 0.05 * drift); source: wall-a; image-fit: cover;
         opacity: show-a ? 1 : 0; animate opacity { duration: speed * 2.5; } }
-    Image { width: 100%; height: 100%; source: wall-b; image-fit: cover;
+    Image { x: -parent.width * 0.025 * drift; y: -parent.height * 0.025 * drift; width: parent.width * (1 + 0.05 * drift); height: parent.height * (1 + 0.05 * drift); source: wall-b; image-fit: cover;
         opacity: show-a ? 0 : 1; animate opacity { duration: speed * 2.5; } }
     Rectangle { background: @linear-gradient(180deg, #05070d99 0%, #05070d00 30%, #05070d22 65%, #05070df0 100%); opacity: dim; }
 
@@ -156,16 +161,16 @@ export component App inherits Window {
 
     if !signing-in: Rectangle {
         property <float> k: root.width / 1280px;
-        property <length> cw: card * k * (square ? 0.87 : 0.8);
+        property <length> cw: card * k * (square ? 0.87 : 0.8) * (ps5 ? 0.82 : 1);
         property <length> bw: cw * 1.28;
         property <float> ratio: square ? 1 : 1.5;
-        property <length> sy: self.height * row-pos;
+        property <length> sy: ps5 ? 96px : self.height * row-pos;
         property <length> left: self.width * 0.098;
         property <length> ty: sy + bw * ratio + 8px;
 
         Image { x: 32px; y: 22px; width: 56px; height: 42px; source: logo; colorize: accent; }
         HorizontalLayout { x: 120px; y: 24px; height: 36px; width: self.preferred-width; spacing: 12px;
-            for n[i] in ["Store", "Library"]: Rectangle {
+            for n[i] in ["Store", "Games"]: Rectangle {
                 width: 100px; border-radius: 18px; background: i == 1 ? #ffffff26 : transparent;
                 Text { text: n; color: white; font-size: 17px; }
                 TouchArea { clicked => {
@@ -197,7 +202,7 @@ export component App inherits Window {
         for t[i] in root.tiles: Rectangle {
             property <bool> on: i == root.selected;
             x: left + (i - root.selected) * (cw + gap * k) + (i > root.selected ? bw - cw : 0px);
-            y: sy + (on ? 0px : (bw - cw) * ratio / 2);
+            y: sy + (on || ps5 ? 0px : (bw - cw) * ratio / 2);
             width: on ? bw : cw;
             height: self.width * ratio;
             background: #1a2030;
@@ -213,12 +218,24 @@ export component App inherits Window {
                 color: white; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
         }
 
-        if show-title: Text { x: left; y: ty + 4px; text: heading; font-size: title-size * k; color: white; }
+        if show-title && !ps5: Text { x: left; y: ty + 4px; text: heading; font-size: title-size * k; color: white; }
         for r[i] in root.stats: Rectangle {
             visible: show-info;
-            x: left + i * 130px * k; y: ty + title-size * k + 20px; width: 120px * k; height: 42px * k;
-            Text { x: 0; y: 0; text: r.label; color: #aeb6c8; font-size: 11px * k; }
-            Text { x: 0; y: 16px * k; text: r.value; color: white; font-size: 17px * k; }
+            x: ps5 ? parent.width - (root.stats.length - i) * 172px * k - 32px : left + i * 130px * k;
+            y: ps5 ? parent.height - 150px * k : ty + title-size * k + 20px;
+            width: ps5 ? 160px * k : 120px * k; height: ps5 ? 70px * k : 42px * k;
+            background: ps5 ? #1a2236b3 : transparent; border-radius: 10px; clip: ps5;
+            Text { x: ps5 ? 12px * k : 0; y: ps5 ? 12px * k : 0; text: r.label; color: #aeb6c8; font-size: 11px * k; }
+            Text { x: ps5 ? 12px * k : 0; y: ps5 ? 34px * k : 16px * k; text: r.value; color: white; font-size: 17px * k; }
+        }
+        if ps5 && show-title: Text { x: left + bw + 16px * k; y: sy + bw * ratio - self.height - 4px;
+            text: heading; color: white; font-size: title-size * k; font-weight: 300; }
+        if ps5: Image { x: left; y: parent.height - 330px * k; width: 340px * k; height: 150px * k;
+            source: game-logo; image-fit: contain; }
+        if ps5: Rectangle { x: left; y: parent.height - 150px * k; width: 210px * k; height: 48px * k;
+            border-radius: self.height / 2; background: play.has-hover ? accent : white;
+            Text { text: "Play"; color: #10141f; font-size: 19px * k; font-weight: 600; }
+            play := TouchArea { clicked => { root.launch(); keys.focus(); } }
         }
         if show-hints: HorizontalLayout { x: 32px; y: parent.height - 38px; height: 24px; spacing: 28px;
             width: self.preferred-width;
@@ -308,6 +325,15 @@ export component App inherits Window {
                 Rectangle { x: parent.width * r.frac - 10px; y: -7px; width: 20px; height: 20px; border-radius: 10px; background: white; }
             }
         }
+    }
+    // Start-up screen.
+    Rectangle {
+        background: @linear-gradient(160deg, #13214a 0%, #05070d 75%);
+        opacity: splash ? 1 : 0;
+        visible: self.opacity > 0;
+        animate opacity { duration: 700ms; easing: ease-in-out; }
+        Image { width: 190px; height: 142px; source: logo; colorize: white; }
+        Text { y: parent.height / 2 + 96px; text: "CouchPlay"; color: white; font-size: 30px; font-weight: 300; }
     }
 }
 }
