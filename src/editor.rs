@@ -12,6 +12,8 @@ struct Editor {
     picked: Option<u64>,
     urls: Vec<String>,
     source: Option<DynamicImage>,
+    logos: Vec<DynamicImage>,
+    logo: Option<DynamicImage>,
     /// Bumped on every new request so late replies are ignored.
     turn: u64,
 }
@@ -275,6 +277,9 @@ fn load(app: &App, url: Option<String>) {
                 return app.invoke_ed_saved();
             }
             app.set_crop_aspect(aspect);
+            app.set_has_logo(false);
+            app.set_picking_logo(false);
+            ED.with_borrow_mut(|e| e.logo = None);
             app.set_crop_image(picture(&img));
             app.set_crop_w(img.width() as f32);
             app.set_crop_h(img.height() as f32);
@@ -324,8 +329,22 @@ pub fn save(app: &App) -> bool {
         let ch = cw / aspect;
         let x = (w - cw) * app.get_crop_x();
         let y = (h - ch) * app.get_crop_y();
-        img.crop_imm(x as u32, y as u32, cw as u32, ch as u32)
-            .save_with_format(path, ImageFormat::Png)
+        let mut cut = img.crop_imm(x as u32, y as u32, cw as u32, ch as u32);
+        if let Some(logo) = e.logo.as_ref().filter(|_| app.get_has_logo()) {
+            // Enlarge small art first so the logo stays sharp.
+            if cut.width() < 1024 {
+                cut = cut.resize(1024, 4096, image::imageops::FilterType::Lanczos3);
+            }
+            let w = (cut.width() as f32 * app.get_logo_w()).max(1.0) as u32;
+            let h = (w * logo.height() / logo.width()).max(1);
+            let small = logo.resize_exact(w, h, image::imageops::FilterType::Lanczos3);
+            let lx = (cut.width() as f32 * app.get_logo_x()) as i64 - i64::from(w / 2);
+            let ly = (cut.height() as f32 * app.get_logo_y()) as i64 - i64::from(h / 2);
+            let mut base = DynamicImage::ImageRgba8(cut.to_rgba8());
+            image::imageops::overlay(&mut base, &small, lx, ly);
+            cut = base;
+        }
+        cut.save_with_format(path, ImageFormat::Png)
             .ok()
     });
     if result.is_some() {
@@ -359,6 +378,11 @@ pub fn back(app: &App) {
 /// Arrow keys and D-pad: move the highlight, or the crop frame.
 pub fn step(app: &App, dx: i32, dy: i32) {
     if app.get_editor() == 3 {
+        if app.get_has_logo() {
+            app.set_logo_x((app.get_logo_x() + dx as f32 * 0.02).clamp(0.0, 1.0));
+            app.set_logo_y((app.get_logo_y() + dy as f32 * 0.02).clamp(0.0, 1.0));
+            return;
+        }
         app.set_crop_x((app.get_crop_x() + dx as f32 * 0.04).clamp(0.0, 1.0));
         app.set_crop_y((app.get_crop_y() + dy as f32 * 0.04).clamp(0.0, 1.0));
         return;
@@ -391,4 +415,73 @@ pub fn set_tab(app: &App, to: i32) {
         Some(id) => show_art(app, id),
         None => app.set_editor(1),
     }
+}
+
+/// +/- and L1/R1 resize the logo when there is one, else zoom the picture.
+pub fn resize(app: &App, by: f32) {
+    if app.get_has_logo() {
+        app.set_logo_w((app.get_logo_w() + by / 2.0).clamp(0.1, 1.5));
+    } else {
+        zoom(app, by);
+    }
+}
+
+/// Shows this game's logos to choose from.
+pub fn add_logo(app: &App) {
+    let Some((game, id, name)) = ED.with_borrow_mut(|e| {
+        e.logos.clear();
+        let game = e.game.clone()?;
+        let id = e.picked.unwrap_or(if game.source == "Steam" { EXACT } else { 0 });
+        let name = e.ids.iter().position(|i| *i == id).and_then(|i| e.names.get(i).cloned());
+        let name = name.unwrap_or_else(|| game.title.clone());
+        Some((game, id, name))
+    }) else {
+        return;
+    };
+    let turn = next_turn();
+    app.set_picking_logo(true);
+    app.set_logo_choices(ModelRc::from(Rc::new(VecModel::<Tile>::default())));
+    app.set_ed_status("Loading logos…".into());
+    let weak = app.as_weak();
+    thread::spawn(move || {
+        for (i, a) in gather(&game, id, &name, 3).into_iter().take(30).enumerate() {
+            let Some(img) = art::fetch(&a.2, &art::key(&game, &format!("overlay-{id}-{i}")))
+                .and_then(|b| image::load_from_memory(&b).ok()) else { continue };
+            // Saved under a per-slot name; remove so another search can't reuse it.
+            let _ = std::fs::remove_file(store::dir().join("art").join(art::key(&game, &format!("overlay-{id}-{i}"))));
+            let _ = weak.upgrade_in_event_loop(move |app| {
+                if !current(turn) {
+                    return;
+                }
+                let model = app.get_logo_choices();
+                let Some(tiles) = model.as_any().downcast_ref::<VecModel<Tile>>() else { return };
+                tiles.push(Tile { title: a.0.into(), cover: picture(&img.thumbnail(300, 150)), has_cover: true });
+                ED.with_borrow_mut(|e| e.logos.push(img));
+            });
+        }
+        let _ = weak.upgrade_in_event_loop(move |app| {
+            if current(turn) {
+                let n = app.get_logo_choices().row_count();
+                app.set_ed_status(if n == 0 { "No logos found for this game." } else { "Click a logo." }.into());
+            }
+        });
+    });
+}
+
+pub fn pick_logo(app: &App, i: usize) {
+    let Some(logo) = ED.with_borrow(|e| e.logos.get(i).cloned()) else { return };
+    app.set_logo_image(picture(&logo.thumbnail(1000, 600)));
+    app.set_logo_ratio(logo.height() as f32 / logo.width() as f32);
+    app.set_logo_x(0.5);
+    app.set_logo_y(0.75);
+    app.set_logo_w(0.7);
+    app.set_has_logo(true);
+    app.set_picking_logo(false);
+    app.set_ed_status("Drag the logo into place, resize it, then save.".into());
+    ED.with_borrow_mut(|e| e.logo = Some(logo));
+}
+
+pub fn remove_logo(app: &App) {
+    app.set_has_logo(false);
+    app.set_picking_logo(false);
 }

@@ -38,6 +38,18 @@ export component App inherits Window {
     in-out property <int> ed-tab;
     in property <float> crop-aspect: 1;
     in property <bool> custom-logo;
+    in property <image> logo-image;
+    in property <float> logo-ratio: 0.5;
+    in-out property <bool> has-logo;
+    in-out property <bool> picking-logo;
+    in-out property <float> logo-x;
+    in-out property <float> logo-y;
+    in-out property <float> logo-w;
+    in property <[Tile]> logo-choices;
+    callback ed-add-logo();
+    callback ed-pick-logo(int);
+    callback ed-remove-logo();
+    callback ed-logo-size(float);
     callback ed-pick-tab(int);
     callback ed-saved();
     callback edit-cover();
@@ -136,8 +148,9 @@ export component App inherits Window {
                 else if (e.text == Key.Escape) { root.ed-back(); }
                 else if (e.text == "q") { root.ed-pick-tab(root.ed-tab - 1); }
                 else if (e.text == "e") { root.ed-pick-tab(root.ed-tab + 1); }
-                else if (e.text == "+" || e.text == "=") { root.ed-zoom(0.1); }
-                else if (e.text == "-") { root.ed-zoom(-0.1); }
+                else if (e.text == "+" || e.text == "=") { root.ed-logo-size(0.1); }
+                else if (e.text == "-") { root.ed-logo-size(-0.1); }
+                else if (e.text == "l") { root.ed-add-logo(); }
                 else { return reject; }
             }
             else if (in-settings) {
@@ -450,11 +463,44 @@ export component App inherits Window {
                         if (ih > self.height + 1px) { crop-y = max(0, min(1, self.from-y - (self.mouse-y - self.pressed-y) / (ih - self.height))); }
                     }
                 }
+                if has-logo: Image {
+                    width: parent.width * logo-w; height: self.width * logo-ratio;
+                    x: parent.width * logo-x - self.width / 2; y: parent.height * logo-y - self.height / 2;
+                    source: logo-image;
+                    TouchArea {
+                        moved => {
+                            logo-x = max(0, min(1, logo-x + (self.mouse-x - self.pressed-x) / box));
+                            logo-y = max(0, min(1, logo-y + (self.mouse-y - self.pressed-y) / boxh));
+                        }
+                    }
+                }
             }
             HorizontalLayout { y: parent.boxh + 16px; height: 36px; spacing: 8px; alignment: center;
                 Button { text: "Zoom −"; clicked => { root.ed-zoom(-0.1); keys.focus(); } }
                 Button { text: "Zoom +"; clicked => { root.ed-zoom(0.1); keys.focus(); } }
+                Button { text: has-logo ? "Change logo" : "Add logo"; clicked => { root.ed-add-logo(); keys.focus(); } }
+                if has-logo: Button { text: "Logo −"; clicked => { root.ed-logo-size(-0.1); keys.focus(); } }
+                if has-logo: Button { text: "Logo +"; clicked => { root.ed-logo-size(0.1); keys.focus(); } }
+                if has-logo: Button { text: "Remove logo"; clicked => { root.ed-remove-logo(); keys.focus(); } }
                 Button { text: "Save"; clicked => { root.ed-save(); keys.focus(); } }
+            }
+        }
+    }
+
+    if editor == 3 && picking-logo: Rectangle {
+        x: 48px; y: 220px; width: parent.width - 96px; height: parent.height - 240px;
+        background: #0c1222; border-radius: 12px;
+        TouchArea { }
+        Button { x: parent.width - 100px; y: 10px; text: "Cancel"; clicked => { root.picking-logo = false; keys.focus(); } }
+        Flickable {
+            x: 12px; y: 56px; width: parent.width - 24px; height: parent.height - 68px;
+            property <int> cols: max(1, floor(self.width / 212px));
+            viewport-height: ceil(root.logo-choices.length / self.cols) * 122px;
+            for t[i] in root.logo-choices: Rectangle {
+                x: mod(i, parent.cols) * 212px; y: floor(i / parent.cols) * 122px;
+                width: 200px; height: 110px; border-radius: 8px; background: #ffffff1f;
+                Image { width: 184px; height: 94px; source: t.cover; image-fit: contain; }
+                TouchArea { clicked => { root.ed-pick-logo(i); keys.focus(); } }
             }
         }
     }

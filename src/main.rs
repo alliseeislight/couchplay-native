@@ -665,6 +665,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
     }
     on!(on_edit_cover, |a| edit_cover(&a));
+    on!(on_ed_add_logo, |a| editor::add_logo(&a));
+    on!(on_ed_pick_logo, |a, i| editor::pick_logo(&a, i as usize));
+    on!(on_ed_remove_logo, |a| editor::remove_logo(&a));
+    on!(on_ed_logo_size, |a, by| editor::resize(&a, by));
     on!(on_ed_pick_tab, |a, t| editor::set_tab(&a, t));
     on!(on_ed_saved, |a| reload(&a));
     on!(on_ed_search, |a| editor::search(&a));
@@ -769,10 +773,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     gilrs::Button::DPadRight => editor::step(&app, 1, 0),
                     gilrs::Button::DPadUp => editor::step(&app, 0, -1),
                     gilrs::Button::DPadDown => editor::step(&app, 0, 1),
-                    gilrs::Button::LeftTrigger if app.get_editor() == 3 => editor::zoom(&app, -0.1),
+                    gilrs::Button::LeftTrigger if app.get_editor() == 3 => editor::resize(&app, -0.1),
                     gilrs::Button::LeftTrigger => editor::set_tab(&app, app.get_ed_tab() - 1),
-                    gilrs::Button::RightTrigger if app.get_editor() == 3 => editor::zoom(&app, 0.1),
+                    gilrs::Button::RightTrigger if app.get_editor() == 3 => editor::resize(&app, 0.1),
                     gilrs::Button::RightTrigger => editor::set_tab(&app, app.get_ed_tab() + 1),
+                    gilrs::Button::West if app.get_editor() == 3 => editor::add_logo(&app),
                     gilrs::Button::West => editor::own_poster(&app),
                     gilrs::Button::East => editor::back(&app),
                     gilrs::Button::South => {
