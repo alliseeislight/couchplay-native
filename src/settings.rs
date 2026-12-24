@@ -1,6 +1,6 @@
 use crate::store;
 
-pub const TABS: [&str; 6] = ["Appearance", "Home screen", "Sound", "Screen and time", "Controller", "System"];
+pub const TABS: [&str; 5] = ["Customization", "Sound", "Screen and time", "Controller and keyboard", "System"];
 
 pub enum Kind {
     /// The first choice is the default.
@@ -24,22 +24,22 @@ pub const ALL: &[(usize, &str, &str, Kind)] = &[
     (0, "dim_pct", "Background dimming", Slider(0.0, 100.0, 10.0, 80.0, "%")),
     (0, "blur_px", "Background blur", Slider(0.0, 10.0, 1.0, 0.0, "")),
     (0, "anim_ms", "Animation time", Slider(0.0, 600.0, 50.0, 250.0, " ms")),
-    (1, "row_pct", "Game row height", Slider(10.0, 68.0, 2.0, 54.0, "%")),
-    (1, "title_px", "Game title size", Slider(14.0, 40.0, 1.0, 21.0, " px")),
-    (1, "sort", "Sort library by", Choice(&["Name", "Most played", "Source"])),
-    (1, "title", "Game title", SHOW),
-    (1, "info", "Playtime and achievements", SHOW),
-    (1, "hints", "Button hints", SHOW),
-    (2, "volume", "Interface volume", Slider(0.0, 100.0, 10.0, 60.0, "%")),
-    (3, "start_full", "Full screen", Choice(&["On", "Off"])),
-    (3, "clock", "Clock", SHOW),
-    (3, "hours", "Time format", Choice(&["24-hour", "12-hour"])),
-    (3, "date", "Date", SHOW),
-    (4, "swap", "Use Circle to confirm", Choice(&["Off", "On"])),
-    (5, "accounts", "Game accounts", Action),
-    (5, "rescan", "Rescan for games", Action),
-    (5, "rest", "Enter rest mode", Action),
-    (5, "quit", "Close CouchPlay", Action),
+    (0, "row_pct", "Game row height", Slider(10.0, 68.0, 2.0, 54.0, "%")),
+    (0, "title_px", "Game title size", Slider(14.0, 40.0, 1.0, 21.0, " px")),
+    (0, "sort", "Sort library by", Choice(&["Name", "Most played", "Source"])),
+    (0, "title", "Game title", SHOW),
+    (0, "info", "Playtime and achievements", SHOW),
+    (0, "hints", "Button hints", SHOW),
+    (1, "volume", "Interface volume", Slider(0.0, 100.0, 10.0, 60.0, "%")),
+    (2, "start_full", "Full screen", Choice(&["On", "Off"])),
+    (2, "clock", "Clock", SHOW),
+    (2, "hours", "Time format", Choice(&["24-hour", "12-hour"])),
+    (2, "date", "Date", SHOW),
+    (3, "swap", "Use Circle to confirm", Choice(&["Off", "On"])),
+    (0, "wallpaper", "Add wallpaper", Action),
+    (0, "app_logo", "Upload app logo", Action),
+    (4, "accounts", "Game accounts", Action),
+    (4, "rescan", "Rescan for games", Action),
 ];
 
 fn find(key: &str) -> Option<&'static Kind> {

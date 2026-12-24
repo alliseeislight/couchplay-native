@@ -1,0 +1,22 @@
+CouchPlay v17 update notes
+
+Implemented in this revision:
+- Removed the Store navigation item; the launcher cannot provide a fully embedded Steam store/download experience yet.
+- Moved Play / Achievements / Friends / Options hints to the lower-right.
+- Added a source filter row below the Games navigation (All games, Steam, itch.io, Linux, Non-Steam).
+- Merged Appearance and Home screen into Customization.
+- Added a persistent custom app-logo picker.
+- Added persistent custom still-image wallpaper support (PNG/JPEG/WebP).
+- Moved clock and date to the lower-left and corrected the On/Off visibility check that kept them hidden.
+- Renamed Controller to Controller and keyboard and added side-by-side shortcut reference panels.
+- Removed Rest mode and Close CouchPlay actions.
+- Strengthened fullscreen startup: delayed fullscreen activation until the window is running and made the installed desktop entry request fullscreen.
+
+Not implemented yet:
+- Automatic genre classification from Steam metadata and importing Steam user collections. The current category row filters by installed game source, not genre or Steam collection.
+- Drag-and-drop clock/date positioning.
+- Animated GIF and video wallpapers. Wallpaper selection currently accepts still PNG/JPEG/WebP images.
+- The custom app logo is stored as a file path; keep the original file in place.
+
+Build verification:
+- This environment did not have cargo/rustc installed, so this source revision could not be compiled here.

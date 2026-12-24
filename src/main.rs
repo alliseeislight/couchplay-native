@@ -35,6 +35,7 @@ struct State {
     requested: HashSet<usize>,
     library: u64,
     row: usize,
+    category: String,
 }
 
 thread_local! {
@@ -80,7 +81,7 @@ fn tick_clock(app: &App) {
             .unwrap_or_default()
     };
     let show = |key: &str, format: &str| {
-        SharedString::from(if settings::value(key) == "Show" { read(format) } else { String::new() })
+        SharedString::from(if settings::value(key) == "On" { read(format) } else { String::new() })
     };
     app.set_clock(show("clock", time));
     app.set_date(show("date", "+%a %-d %b"));
@@ -178,6 +179,51 @@ fn changed(app: &App, key: &str) {
 
 fn run_action(app: &App, key: &str) {
     match key {
+        "wallpaper" => {
+            let full = app.window().is_fullscreen();
+            app.window().set_fullscreen(false);
+            let file = rfd::FileDialog::new().add_filter("Wallpaper image", &["png", "jpg", "jpeg", "webp"]).pick_file();
+            app.window().set_fullscreen(full);
+            if let Some(path) = file {
+                match std::fs::read(&path) {
+                    Ok(bytes) => match image::load_from_memory(&bytes) {
+                        Ok(img) => {
+                            let rgba = img.to_rgba8();
+                            let size = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height());
+                            let _ = store::set("custom_wallpaper", &path.to_string_lossy());
+                            app.set_wall_a(Image::from_rgba8(size.clone()));
+                            app.set_wall_b(Image::from_rgba8(size));
+                            app.set_show_a(true);
+                            app.set_status("Wallpaper updated. GIF and video wallpapers are not supported yet.".into());
+                        }
+                        Err(e) => app.set_status(format!("Could not load wallpaper: {e}").into()),
+                    },
+                    Err(e) => app.set_status(e.to_string().into()),
+                }
+            }
+        }
+        "app_logo" => {
+            let full = app.window().is_fullscreen();
+            app.window().set_fullscreen(false);
+            let file = rfd::FileDialog::new().add_filter("Logo image", &["png", "jpg", "jpeg", "webp", "svg"]).pick_file();
+            app.window().set_fullscreen(full);
+            if let Some(path) = file {
+                let loaded = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg")) {
+                    std::fs::read(&path).ok().and_then(|b| Image::load_from_svg_data(&b).ok())
+                } else {
+                    std::fs::read(&path).ok().and_then(|b| image::load_from_memory(&b).ok()).map(|img| {
+                        let rgba = img.to_rgba8();
+                        let px = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height());
+                        Image::from_rgba8(px)
+                    })
+                };
+                if let Some(img) = loaded {
+                    app.set_logo(img);
+                    let _ = store::set("app_logo", &path.to_string_lossy());
+                    app.set_status("App logo updated.".into());
+                } else { app.set_status("Could not load that logo file.".into()); }
+            }
+        }
         "accounts" => {
             app.set_in_settings(false);
             app.set_signing_in(true);
@@ -191,14 +237,6 @@ fn run_action(app: &App, key: &str) {
             }
             reload(app);
             app.set_in_settings(false);
-        }
-        "rest" => {
-            if let Err(e) = Command::new("systemctl").arg("suspend").spawn() {
-                app.set_status(e.to_string().into());
-            }
-        }
-        "quit" => {
-            let _ = slint::quit_event_loop();
         }
         _ => {}
     }
@@ -269,6 +307,11 @@ fn reload(app: &App) {
     STATE.with_borrow_mut(|s| {
         let keep = s.games.get(s.index).map(|g| (g.source.clone(), g.id.clone()));
         s.games = store::load();
+        let category = s.category.clone();
+        if category != "All games" {
+            let source = match category.as_str() { "Steam" => "Steam", "itch.io" => "itch.io", "Linux" => "Linux", "Non-Steam" => "Non-Steam", _ => "" };
+            if !source.is_empty() { s.games.retain(|g| g.source == source); }
+        }
         let times = &s.playtime;
         match sort.as_str() {
             "Most played" => s.games.sort_by_key(|g| std::cmp::Reverse(times.get(&g.id).copied().unwrap_or(0))),
@@ -311,25 +354,21 @@ fn focus(app: &App) {
         if STATE.with_borrow(|s| s.generation) != generation {
             return;
         }
-        let (art_game, art_weak) = (g.clone(), weak.clone());
-        thread::spawn(move || {
-            let px = art::wallpaper(&art_game, blur);
-            let _ = art_weak.upgrade_in_event_loop(move |app| {
-                STATE.with_borrow_mut(|s| {
-                    if s.generation != generation {
-                        return;
-                    }
-                    s.show_a = !s.show_a;
-                    let img = px.map(Image::from_rgba8).unwrap_or_default();
-                    if s.show_a {
-                        app.set_wall_a(img);
-                    } else {
-                        app.set_wall_b(img);
-                    }
-                    app.set_show_a(s.show_a);
-                })
+        if store::get("custom_wallpaper").is_none() {
+            let (art_game, art_weak) = (g.clone(), weak.clone());
+            thread::spawn(move || {
+                let px = art::wallpaper(&art_game, blur);
+                let _ = art_weak.upgrade_in_event_loop(move |app| {
+                    STATE.with_borrow_mut(|s| {
+                        if s.generation != generation { return; }
+                        s.show_a = !s.show_a;
+                        let img = px.map(Image::from_rgba8).unwrap_or_default();
+                        if s.show_a { app.set_wall_a(img); } else { app.set_wall_b(img); }
+                        app.set_show_a(s.show_a);
+                    })
+                });
             });
-        });
+        }
         let (logo_game, logo_weak) = (g.clone(), weak.clone());
         thread::spawn(move || {
             let Some(px) = art::logo(&logo_game) else { return };
@@ -532,6 +571,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.set_tabs(ModelRc::from(Rc::new(VecModel::from(names))));
     apply(&app);
     app.set_logo(icon(include_str!("../assets/logo.svg")));
+    if let Some(path) = store::get("app_logo") {
+        let custom_logo = if path.to_ascii_lowercase().ends_with(".svg") {
+            std::fs::read(&path).ok().and_then(|b| Image::load_from_svg_data(&b).ok())
+        } else {
+            std::fs::read(&path).ok().and_then(|b| image::load_from_memory(&b).ok()).map(|img| {
+                let rgba = img.to_rgba8();
+                let px = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height());
+                Image::from_rgba8(px)
+            })
+        };
+        if let Some(img) = custom_logo { app.set_logo(img); }
+    }
+    if let Some(path) = store::get("custom_wallpaper") {
+        if let Ok(bytes) = std::fs::read(path) {
+            if let Ok(img) = image::load_from_memory(&bytes) {
+                let rgba = img.to_rgba8();
+                let px = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height());
+                app.set_wall_a(Image::from_rgba8(px.clone()));
+                app.set_wall_b(Image::from_rgba8(px));
+            }
+        }
+    }
     app.set_gear_icon(icon(include_str!("../assets/gear.svg")));
     app.set_chat_icon(icon(include_str!("../assets/chat.svg")));
     app.set_trophy_icon(icon(include_str!("../assets/trophy.svg")));
@@ -539,6 +600,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.set_square_icon(icon(include_str!("../assets/square.svg")));
     app.set_triangle_icon(icon(include_str!("../assets/triangle.svg")));
     app.set_options_icon(icon(include_str!("../assets/options.svg")));
+    let w = app.as_weak();
+    app.on_select_category(move |category| {
+        if let Some(app) = w.upgrade() {
+            STATE.with_borrow_mut(|s| { s.category = category.to_string(); });
+            app.set_category(category);
+            reload(&app);
+        }
+    });
+
     let w = app.as_weak();
     app.on_open_panel(move |p| {
         if let Some(app) = w.upgrade() {
@@ -838,6 +908,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             app.set_splash(false);
         }
     });
+    let fullscreen = (settings::value("start_full") == "On" || std::env::args().any(|a| a == "--fullscreen")) && !std::env::args().any(|a| a == "--windowed");
+    if fullscreen {
+        let weak = app.as_weak();
+        slint::Timer::single_shot(Duration::from_millis(120), move || {
+            if let Some(app) = weak.upgrade() { app.window().set_fullscreen(true); }
+        });
+    }
     app.run()?;
     Ok(())
 }

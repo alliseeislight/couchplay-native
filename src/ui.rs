@@ -67,6 +67,8 @@ export component App inherits Window {
     in property <[Tile]> tiles;
     in property <int> selected;
     in property <string> heading;
+    in-out property <string> category: "All games";
+    callback select-category(string);
     in property <string> detail;
     in property <string> clock;
     in property <image> wall-a;
@@ -237,11 +239,10 @@ export component App inherits Window {
 
         Image { x: 32px; y: 22px; width: 56px; height: 42px; source: logo; colorize: accent; }
         HorizontalLayout { x: 120px; y: 24px; height: 36px; width: self.preferred-width; spacing: 12px;
-            for n[i] in ["Store", "Games"]: Rectangle {
+            for n[i] in ["Games"]: Rectangle {
                 width: 100px; border-radius: 18px; background: i == 1 ? #ffffff26 : transparent;
                 Text { text: n; color: white; font-size: 17px; }
                 TouchArea { clicked => {
-                    if (i == 0) { root.open-url("steam://store"); }
                     keys.focus();
                 } }
             }
@@ -262,9 +263,18 @@ export component App inherits Window {
                 TouchArea { clicked => { root.open-panel(0); } }
             }
             Text { text: user; color: white; font-size: 16px; vertical-alignment: center; }
-            Text { text: clock; color: white; font-size: 16px; vertical-alignment: center; }
         }
-        Text { x: parent.width - self.width - 32px; y: 66px; text: date; font-size: 14px; color: #c5cbda; }
+        VerticalLayout { x: 32px; y: parent.height - 140px; spacing: 4px;
+            Text { text: clock; color: white; font-size: 25px; }
+            Text { text: date; font-size: 14px; color: #c5cbda; }
+        }
+        HorizontalLayout { x: 120px; y: 70px; height: 30px; spacing: 10px;
+            for c[i] in ["All games", "Steam", "itch.io", "Linux", "Non-Steam"]: Rectangle {
+                width: 90px; height: 28px; border-radius: 14px; background: c == root.category ? #ffffff20 : #ffffff0b;
+                Text { text: c; color: white; font-size: 12px; }
+                TouchArea { clicked => { root.select-category(c); keys.focus(); } }
+            }
+        }
 
         for t[i] in root.tiles: Rectangle {
             property <bool> on: i == root.selected;
@@ -306,7 +316,7 @@ export component App inherits Window {
             Text { text: "Play"; color: #10141f; font-size: 19px * k; font-weight: 600; }
             play := TouchArea { clicked => { root.launch(); keys.focus(); } }
         }
-        if show-hints: HorizontalLayout { x: 32px; y: parent.height - 38px; height: 24px; spacing: 28px;
+        if show-hints: HorizontalLayout { x: parent.width - self.preferred-width - 32px; y: parent.height - 38px; height: 24px; spacing: 28px;
             width: self.preferred-width;
             for h[i] in [{ img: cross-icon, t: "Play" }, { img: square-icon, t: "Achievements" },
                          { img: triangle-icon, t: "Friends" }, { img: options-icon, t: "Options" }]:
@@ -351,6 +361,22 @@ export component App inherits Window {
                     color: i == root.tab ? white : #98a2ba; }
                 Rectangle { x: 0; y: 10px; width: 3px; height: 26px; background: i == root.tab ? accent : transparent; }
                 TouchArea { clicked => { root.pick-tab(i); keys.focus(); } }
+            }
+            if root.tab == 3: HorizontalLayout {
+                x: 320px; y: 330px; width: root.width - 384px; height: root.height - 390px; spacing: 18px;
+                Rectangle {
+                    width: (parent.width - 18px) / 2; height: parent.height; border-radius: 14px;
+                    background: #ffffff0b; border-width: 1px; border-color: #ffffff20;
+                    Text { x: 20px; y: 16px; text: "CONTROLLER"; color: white; font-size: 15px; font-weight: 600; }
+                    Text { x: 20px; y: 54px; text: "       Y  — Friends\n  X — Achievements     B — Back\n       A — Select / Play\n\nD-pad / Left stick — Navigate\nStart — Settings\nLB / RB — Switch settings tabs"; color: #d5dbea; font-size: 15px; }
+                    Text { x: 20px; y: parent.height - 40px; text: "Xbox-style layout • South button confirms"; color: #929db4; font-size: 11px; }
+                }
+                Rectangle {
+                    width: (parent.width - 18px) / 2; height: parent.height; border-radius: 14px;
+                    background: #ffffff0b; border-width: 1px; border-color: #ffffff20;
+                    Text { x: 20px; y: 16px; text: "KEYBOARD"; color: white; font-size: 15px; font-weight: 600; }
+                    Text { x: 20px; y: 54px; text: "← / → — Previous / next game\nEnter — Launch / Select\nEsc — Back / Close panel\nF11 — Toggle fullscreen\nS — Settings\nF — Friends\nT — Achievements\nC — Edit game artwork\nQ / E — Previous / next tab"; color: #d5dbea; font-size: 15px; }
+                }
             }
             for r[i] in root.rows: Rectangle {
                 x: 320px; y: 116px + i * min(60px, (root.height - 150px) / 8);

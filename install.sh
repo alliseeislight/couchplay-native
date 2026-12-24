@@ -10,7 +10,7 @@ cat > "$HOME/.local/share/applications/couchplay-native.desktop" <<DESKTOP
 Type=Application
 Name=CouchPlay
 Comment=Console-style game launcher
-Exec=$HOME/.local/bin/couchplay-native
+Exec=$HOME/.local/bin/couchplay-native --fullscreen
 Icon=$HOME/.local/share/icons/hicolor/scalable/apps/couchplay-native.svg
 Terminal=false
 Categories=Game;
