@@ -135,7 +135,7 @@ pub fn api(path: &str) -> Option<serde_json::Value> {
 }
 
 /// SteamGridDB entries that could be this game. Strict mode rejects weak name matches.
-fn owners(g: &Game) -> Vec<String> {
+pub fn owners(g: &Game) -> Vec<String> {
     if g.source == "Steam" {
         return vec![format!("steam/{}", g.id)];
     }

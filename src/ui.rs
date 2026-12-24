@@ -47,6 +47,7 @@ export component App inherits Window {
     in-out property <float> logo-w;
     in property <[Tile]> logo-choices;
     callback ed-add-logo();
+    callback ed-upload(bool);
     callback ed-pick-logo(int);
     callback ed-remove-logo();
     callback ed-logo-size(float);
@@ -400,6 +401,7 @@ export component App inherits Window {
         Text { x: 48px; y: 28px; text: ed-title; font-size: 28px; color: white; }
         Text { x: 48px; y: 68px; text: ed-info; font-size: 14px; color: #aeb6c8; }
         HorizontalLayout { x: parent.width - self.preferred-width - 32px; y: 30px; height: 34px; width: self.preferred-width; spacing: 8px;
+            Button { text: "Upload file"; clicked => { root.ed-upload(false); keys.focus(); } }
             if ed-tab != 3: Button { text: "Use current art"; clicked => { root.ed-own(); keys.focus(); } }
             Button { text: "Automatic"; clicked => { root.ed-reset(); keys.focus(); } }
             Button { text: "Back"; clicked => { root.ed-back(); keys.focus(); } }
@@ -491,6 +493,7 @@ export component App inherits Window {
         x: 48px; y: 220px; width: parent.width - 96px; height: parent.height - 240px;
         background: #0c1222; border-radius: 12px;
         TouchArea { }
+        Button { x: 12px; y: 10px; text: "Upload a logo"; clicked => { root.ed-upload(true); keys.focus(); } }
         Button { x: parent.width - 100px; y: 10px; text: "Cancel"; clicked => { root.picking-logo = false; keys.focus(); } }
         Flickable {
             x: 12px; y: 56px; width: parent.width - 24px; height: parent.height - 68px;

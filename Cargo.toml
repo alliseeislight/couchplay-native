@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+rfd = "0.15"
 rodio = { version = "0.20", default-features = false, features = ["mp3"] }
 slint = "1"
 gilrs = "0.11"

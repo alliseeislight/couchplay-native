@@ -665,6 +665,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
     }
     on!(on_edit_cover, |a| edit_cover(&a));
+    on!(on_ed_upload, |a, logo| editor::upload(&a, logo));
     on!(on_ed_add_logo, |a| editor::add_logo(&a));
     on!(on_ed_pick_logo, |a, i| editor::pick_logo(&a, i as usize));
     on!(on_ed_remove_logo, |a| editor::remove_logo(&a));

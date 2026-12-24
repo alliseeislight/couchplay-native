@@ -154,17 +154,27 @@ fn gather(game: &Game, id: u64, name: &str, which: i32) -> Vec<Art> {
     // Steam art is used only when the chosen result really is this game.
     let same = id == EXACT || id == 0 || plain(name) == plain(base_title(&game.title));
     let appid = same.then(|| exact_app(game)).flatten();
-    let owners: Vec<String> = match id {
+    let mut owners: Vec<String> = match id {
         EXACT => appid.iter().map(|a| format!("steam/{a}")).collect(),
         0 => Vec::new(),
         _ => vec![format!("game/{id}")],
     };
+    if which == 3 && (id == 0 || id == EXACT) {
+        owners.extend(art::owners(game));
+        if game.source == "Steam" {
+            let mut by_name = game.clone();
+            by_name.source = "Name".into();
+            by_name.title = base_title(&game.title).into();
+            owners.extend(art::owners(&by_name));
+        }
+    }
 
     let mut out: Vec<Art> = Vec::new();
     for kind in kinds {
         for owner in &owners {
             for page in 0..2 {
-                let reply = art::api(&format!("{kind}/{owner}?types=static&nsfw=false&humor=false&limit=50&page={page}"));
+                let filter = if which == 3 { "&nsfw=any&humor=any" } else { "&nsfw=false&humor=false" };
+                let reply = art::api(&format!("{kind}/{owner}?types=static{}&limit=50&page={page}", filter));
                 let items = reply.as_ref().and_then(|v| v["data"].as_array()).cloned().unwrap_or_default();
                 for a in &items {
                     let (Some(thumb), Some(url)) = (a["thumb"].as_str(), a["url"].as_str()) else { continue };
@@ -255,6 +265,7 @@ fn load(app: &App, url: Option<String>) {
     let weak = app.as_weak();
     thread::spawn(move || {
         let bytes = match &url {
+            Some(u) if u.starts_with('/') => std::fs::read(u).ok(),
             Some(u) => art::fetch(u, &art::key(&game, "editing-tmp")),
             None => art::art(&game, which == 1),
         };
@@ -484,4 +495,35 @@ pub fn pick_logo(app: &App, i: usize) {
 pub fn remove_logo(app: &App) {
     app.set_has_logo(false);
     app.set_picking_logo(false);
+}
+
+/// Opens the system file picker. `as_logo` places the file on top of the current picture.
+pub fn upload(app: &App, as_logo: bool) {
+    let full = app.window().is_fullscreen();
+    // A full-screen window can hide the file picker.
+    app.window().set_fullscreen(false);
+    let weak = app.as_weak();
+    thread::spawn(move || {
+        let file = rfd::FileDialog::new()
+            .add_filter("Images", &["png", "jpg", "jpeg", "webp"])
+            .set_directory(store::home().join("Downloads"))
+            .pick_file();
+        let _ = weak.upgrade_in_event_loop(move |app| {
+            app.window().set_fullscreen(full);
+            let Some(path) = file else { return };
+            if !as_logo {
+                return load(&app, Some(path.to_string_lossy().into_owned()));
+            }
+            match image::open(&path) {
+                Ok(img) => {
+                    let i = ED.with_borrow_mut(|e| {
+                        e.logos.push(img);
+                        e.logos.len() - 1
+                    });
+                    pick_logo(&app, i);
+                }
+                Err(_) => app.set_ed_status("Couldn't read that image.".into()),
+            }
+        });
+    });
 }
