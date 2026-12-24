@@ -461,6 +461,37 @@ fn load_profile(app: &App) {
     });
 }
 
+fn change_cover(app: &App) {
+    let Some((index, library, g)) =
+        STATE.with_borrow(|s| s.games.get(s.index).cloned().map(|g| (s.index, s.library, g)))
+    else {
+        return;
+    };
+    if settings::value("shape") != "Square" {
+        return app.set_status("Change cover works with square cards.".into());
+    }
+    sound::confirm();
+    app.set_status("Finding covers…".into());
+    let weak = app.as_weak();
+    thread::spawn(move || {
+        let result = art::next_cover(&g);
+        let px = result.as_ref().ok().and_then(|_| art::cover(&g, true, 768));
+        let _ = weak.upgrade_in_event_loop(move |app| {
+            match result {
+                Ok(text) => app.set_status(text.into()),
+                Err(e) => app.set_status(e.into()),
+            }
+            if let (Some(px), true) = (px, STATE.with_borrow(|s| s.library) == library) {
+                if let Some(mut tile) = app.get_tiles().row_data(index) {
+                    tile.cover = Image::from_rgba8(px);
+                    tile.has_cover = true;
+                    app.get_tiles().set_row_data(index, tile);
+                }
+            }
+        });
+    });
+}
+
 fn step(app: &App, by: i32) {
     let moved = STATE.with_borrow_mut(|s| {
         let last = s.games.len().saturating_sub(1) as i32;
@@ -638,6 +669,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     let w = app.as_weak();
+    app.on_next_cover(move || {
+        if let Some(app) = w.upgrade() {
+            change_cover(&app);
+        }
+    });
+
+    let w = app.as_weak();
     app.on_sgdb_save(move || {
         let Some(app) = w.upgrade() else { return };
         match store::set("sgdb_key", app.get_sgdb_key().trim()) {
@@ -752,6 +790,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 continue;
             }
             match button {
+                gilrs::Button::Select => change_cover(&app),
                 gilrs::Button::West => open_panel(&app, 2),
                 gilrs::Button::North => open_panel(&app, 1),
                 gilrs::Button::DPadLeft => step(&app, -1),

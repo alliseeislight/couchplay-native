@@ -20,6 +20,7 @@ export component App inherits Window {
     in-out property <string> itch-key;
     in-out property <string> sgdb-key;
     callback sgdb-save();
+    callback next-cover();
     in-out property <string> steam-state: "Not signed in";
     in property <[Tile]> tiles;
     in property <int> selected;
@@ -115,6 +116,7 @@ export component App inherits Window {
                 else if (e.text == Key.Escape) { root.close-panel(); }
                 else { return reject; }
             }
+            else if (e.text == "c") { root.next-cover(); }
             else if (e.text == "f") { root.open-panel(1); }
             else if (e.text == "t") { root.open-panel(2); }
             else if (e.text == Key.LeftArrow) { root.move(-1); }

@@ -125,29 +125,86 @@ pub fn cover(g: &Game, square: bool, width: u32) -> Option<Pixels> {
 
 /// Never cuts a poster: your own square art, else wide art plus title logo,
 /// else the whole poster over a blurred copy of itself.
-/// Community art from SteamGridDB (free key). Works for non-Steam games by name.
+fn api(path: &str) -> Option<serde_json::Value> {
+    let token = format!("Bearer {}", crate::store::get("sgdb_key")?);
+    ureq::get(&format!("https://www.steamgriddb.com/api/v2/{path}"))
+        .set("Authorization", &token)
+        .timeout(std::time::Duration::from_secs(15))
+        .call().ok()?.into_json().ok()
+}
+
+/// SteamGridDB entries that could be this game. Strict mode rejects weak name matches.
+fn owners(g: &Game, strict: bool) -> Vec<String> {
+    if g.source == "Steam" {
+        return vec![format!("steam/{}", g.id)];
+    }
+    let mut name = g.title.replace('_', " ").replace("NFS", "Need for Speed");
+    if let Some((head, last)) = name.rsplit_once(' ') {
+        if last.len() == 4 && last.parse::<u16>().is_ok() {
+            name = head.to_string();
+        }
+    }
+    let mut queries = vec![name.clone()];
+    if let Some((head, _)) = name.split_once(" - ") {
+        queries.push(head.to_string());
+    }
+    let mut out = Vec::new();
+    for q in queries {
+        let Some(found) = api(&format!("search/autocomplete/{}", steam::encode(&q))) else { continue };
+        let words: Vec<String> = q.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(String::from)
+            .collect();
+        for item in found["data"].as_array().into_iter().flatten().take(5) {
+            let other = item["name"].as_str().unwrap_or("").to_lowercase();
+            let hits = words.iter().filter(|w| other.contains(w.as_str())).count();
+            if let Some(id) = item["id"].as_u64() {
+                let owner = format!("game/{id}");
+                if (!strict || hits * 5 >= words.len() * 3) && !out.contains(&owner) {
+                    out.push(owner);
+                }
+            }
+        }
+    }
+    out
+}
+
+fn urls(owner: &str, kind: &str, query: &str) -> Vec<String> {
+    api(&format!("{kind}/{owner}?types=static{query}"))
+        .and_then(|v| v["data"].as_array().map(|a| {
+            a.iter().filter_map(|x| x["url"].as_str().map(String::from)).collect()
+        }))
+        .unwrap_or_default()
+}
+
 fn sgdb(g: &Game, kind: &str, query: &str, slot: &str) -> Option<Vec<u8>> {
     let name = key(g, slot);
     if let Some(saved) = fetch("", &name) {
         return Some(saved);
     }
-    let token = format!("Bearer {}", crate::store::get("sgdb_key")?);
-    let get = |path: String| -> Option<serde_json::Value> {
-        ureq::get(&format!("https://www.steamgriddb.com/api/v2/{path}"))
-            .set("Authorization", &token)
-            .timeout(std::time::Duration::from_secs(15))
-            .call().ok()?.into_json().ok()
-    };
-    let owner = if g.source == "Steam" {
-        format!("steam/{}", g.id)
-    } else {
-        let found = get(format!("search/autocomplete/{}", steam::encode(&g.title)))?;
-        let list = found["data"].as_array()?;
-        let exact = list.iter().find(|x| x["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(&g.title)));
-        format!("game/{}", exact.or_else(|| list.first())?["id"].as_u64()?)
-    };
-    let reply = get(format!("{kind}/{owner}?types=static{query}"))?;
-    fetch(reply["data"][0]["url"].as_str()?, &name)
+    let url = owners(g, true).iter().find_map(|o| urls(o, kind, query).into_iter().next())?;
+    fetch(&url, &name)
+}
+
+const SQUARE: &str = "&dimensions=1024x1024,512x512";
+
+/// Saves the next available square cover as this game's choice.
+pub fn next_cover(g: &Game) -> Result<String, String> {
+    if crate::store::get("sgdb_key").is_none() {
+        return Err("Add your SteamGridDB key first.".into());
+    }
+    let mut all: Vec<String> = owners(g, false).iter().flat_map(|o| urls(o, "grids", SQUARE)).collect();
+    all.dedup();
+    if all.is_empty() {
+        return Err("SteamGridDB has no square cover for this game.".into());
+    }
+    let slot = format!("pick_{}_{}", g.source, g.id);
+    let n = crate::store::get(&slot).and_then(|v| v.parse::<usize>().ok()).map_or(0, |n| n + 1) % all.len();
+    let bytes = fetch(&all[n], &key(g, &format!("choice{n}"))).ok_or("Download failed.")?;
+    fs::write(dir().join("art").join(key(g, "chosen")), bytes).map_err(|e| e.to_string())?;
+    crate::store::set(&slot, &n.to_string())?;
+    Ok(format!("Cover {} of {}", n + 1, all.len()))
 }
 
 fn square_tile(g: &Game, size: u32) -> Option<image::DynamicImage> {
@@ -157,12 +214,17 @@ fn square_tile(g: &Game, size: u32) -> Option<image::DynamicImage> {
         ["_square.png", "_square.jpg"].iter()
             .find_map(|end| fs::read(d.join("grid").join(format!("{}{end}", g.id))).ok())
     });
-    let own = own.or_else(|| sgdb(g, "grids", "&dimensions=1024x1024,512x512", "square"));
+    let own = fetch("", &key(g, "chosen"))
+        .or(own)
+        .or_else(|| sgdb(g, "grids", SQUARE, "square2"));
     if let Some(img) = own.and_then(|b| image::load_from_memory(&b).ok()) {
         return Some(img.resize_to_fill(size, size, FilterType::Lanczos3));
     }
     let load = |b: Option<Vec<u8>>| b.and_then(|b| image::load_from_memory(&b).ok());
-    if let (Some(hero), Some(logo)) = (load(art(g, true)), load(logo_bytes(g))) {
+    if let (Some(hero), Some(logo)) = (
+        load(art(g, true).or_else(|| sgdb(g, "heroes", "", "sgdb-hero2"))),
+        load(logo_bytes(g).or_else(|| sgdb(g, "logos", "", "sgdb-logo"))),
+    ) {
         let mut tile = hero.resize_to_fill(size, size, FilterType::Lanczos3).to_rgba8();
         // Darken the lower part so the logo stays readable.
         for (_, y, p) in tile.enumerate_pixels_mut() {
@@ -200,7 +262,7 @@ pub fn logo(g: &Game) -> Option<Pixels> {
 }
 
 pub fn wallpaper(g: &Game, blur: f32) -> Option<Pixels> {
-    let bytes = art(g, true).or_else(|| sgdb(g, "heroes", "", "sgdb-hero"))?;
+    let bytes = art(g, true).or_else(|| sgdb(g, "heroes", "", "sgdb-hero2"))?;
     let img = image::load_from_memory(&bytes).ok()?;
     let img = fit(img, 3840, 2160);
     Some(pixels(if blur > 0.0 { fit(img, 1600, 1600).blur(blur) } else { img }))
