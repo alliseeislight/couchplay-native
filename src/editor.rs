@@ -8,6 +8,7 @@ use std::{cell::RefCell, rc::Rc, thread};
 struct Editor {
     game: Option<Game>,
     ids: Vec<u64>,
+    names: Vec<String>,
     picked: Option<u64>,
     urls: Vec<String>,
     source: Option<DynamicImage>,
@@ -63,7 +64,8 @@ pub fn search(app: &App) {
     app.set_ed_cursor(0);
     app.set_results(ModelRc::default());
     if store::get("sgdb_key").is_none() {
-        return app.set_ed_status("Add your SteamGridDB key under Game accounts. You can still crop your poster.".into());
+        ED.with_borrow_mut(|e| (e.ids, e.names) = (vec![0], vec![query.clone()]));
+        return show_art(app, 0);
     }
     app.set_ed_status("Searching…".into());
     let weak = app.as_weak();
@@ -83,69 +85,135 @@ pub fn search(app: &App) {
             }
             app.set_ed_status(match (&reply, found.is_empty()) {
                 (None, _) => "Couldn't reach SteamGridDB. Check your key and connection.",
-                (_, true) => "No games found. Try a shorter name.",
+                (_, true) => "Not on SteamGridDB. Try a shorter name, or Steam images.",
                 _ => "Choose the right game.",
             }.into());
-            let names: Vec<SharedString> = found.iter().map(|f| f.1.as_str().into()).collect();
-            ED.with_borrow_mut(|e| e.ids = found.iter().map(|f| f.0).collect());
+            // ID 0 means: skip SteamGridDB and show Steam's images only.
+            let mut ids: Vec<u64> = found.iter().map(|f| f.0).collect();
+            let mut all: Vec<String> = found.iter().map(|f| f.1.clone()).collect();
+            let mut names: Vec<SharedString> = all.iter().map(|n| n.as_str().into()).collect();
+            ids.push(0);
+            all.push(app.get_query().into());
+            names.push("Steam images only".into());
+            ED.with_borrow_mut(|e| (e.ids, e.names) = (ids, all));
             app.set_results(ModelRc::from(Rc::new(VecModel::from(names))));
         });
     });
 }
 
-/// Step 2: every cover for the chosen game, square ones first.
+/// (label, small preview address, full image address)
+type Art = (String, String, String);
+
+/// Everything usable for this tab: SteamGridDB first, then Steam's own images.
+fn gather(game: &Game, id: u64, name: &str, which: i32) -> Vec<Art> {
+    let kinds: &[&str] = match which {
+        1 => &["heroes", "grids"],
+        3 => &["logos"],
+        _ => &["grids", "heroes"],
+    };
+    let appid = crate::profile::find_app(name)
+        .or_else(|| (game.source == "Steam").then(|| game.id.clone()));
+    let mut owners = Vec::new();
+    if id > 0 {
+        owners.push(format!("game/{id}"));
+    }
+    owners.extend(appid.as_ref().map(|a| format!("steam/{a}")));
+
+    let mut out: Vec<Art> = Vec::new();
+    for kind in kinds {
+        for owner in &owners {
+            for page in 0..2 {
+                let reply = art::api(&format!("{kind}/{owner}?types=static&limit=50&page={page}"));
+                let items = reply.as_ref().and_then(|v| v["data"].as_array()).cloned().unwrap_or_default();
+                for a in &items {
+                    let (Some(thumb), Some(url)) = (a["thumb"].as_str(), a["url"].as_str()) else { continue };
+                    if !out.iter().any(|o| o.2 == url) {
+                        out.push((format!("{}×{}", a["width"], a["height"]), thumb.into(), url.into()));
+                    }
+                }
+                if items.len() < 50 {
+                    break;
+                }
+            }
+        }
+    }
+    out.truncate(70);
+
+    let Some(appid) = appid else { return out };
+    let cdn = format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}");
+    let files: &[&str] = if which == 3 {
+        &["logo.png"]
+    } else {
+        &["library_600x900_2x.jpg", "library_hero.jpg", "capsule_616x353.jpg", "header.jpg"]
+    };
+    for file in files {
+        out.push(("Steam".into(), format!("{cdn}/{file}"), format!("{cdn}/{file}")));
+    }
+    if which != 3 {
+        let reply: Option<serde_json::Value> = ureq::get("https://store.steampowered.com/api/appdetails")
+            .query("appids", &appid)
+            .timeout(std::time::Duration::from_secs(15))
+            .call().ok().and_then(|r| r.into_json().ok());
+        let shots = reply.as_ref().and_then(|v| v[&appid]["data"]["screenshots"].as_array());
+        for shot in shots.into_iter().flatten() {
+            if let (Some(thumb), Some(url)) = (shot["path_thumbnail"].as_str(), shot["path_full"].as_str()) {
+                out.push(("Screenshot".into(), thumb.into(), url.into()));
+            }
+        }
+    }
+    out
+}
+
+/// Step 2: show previews as they arrive, so no empty boxes appear.
 fn show_art(app: &App, id: u64) {
     let turn = next_turn();
-    ED.with_borrow_mut(|e| e.picked = Some(id));
     let which = app.get_ed_tab();
-    let kind = ["grids", "heroes", "grids", "logos"][which.clamp(0, 3) as usize];
+    let found = ED.with_borrow_mut(|e| {
+        e.picked = Some(id);
+        e.urls.clear();
+        let name = e.ids.iter().position(|i| *i == id).and_then(|i| e.names.get(i).cloned());
+        e.game.clone().map(|g| (name.unwrap_or_else(|| g.title.clone()), g))
+    });
+    let Some((name, game)) = found else { return };
     app.set_editor(2);
     app.set_ed_cursor(0);
-    app.set_thumbs(ModelRc::default());
+    app.set_thumbs(ModelRc::from(Rc::new(VecModel::<Tile>::default())));
     app.set_ed_status("Loading artwork…".into());
     let weak = app.as_weak();
     thread::spawn(move || {
-        let reply = art::api(&format!("{kind}/game/{id}?types=static"));
-        let mut list: Vec<(bool, String, String, String)> = reply
-            .as_ref()
-            .and_then(|v| v["data"].as_array())
-            .into_iter()
-            .flatten()
-            .filter_map(|a| {
-                let (w, h) = (a["width"].as_u64()?, a["height"].as_u64()?);
-                let thumb = a["thumb"].as_str()?.to_string();
-                Some((w == h, format!("{w}×{h}"), thumb, a["url"].as_str()?.to_string()))
-            })
-            .collect();
-        if which == 2 {
-            list.retain(|a| a.1.split_once('×').is_some_and(|(w, h)| w.parse::<u32>().unwrap_or(0) < h.parse().unwrap_or(0)));
-        }
-        list.sort_by_key(|a| which == 0 && !a.0);
-        list.truncate(18);
-        let labels: Vec<(String, String)> = list.iter().map(|a| (a.1.clone(), a.2.clone())).collect();
-        let _ = weak.upgrade_in_event_loop(move |app| {
-            if !current(turn) {
-                return;
-            }
-            app.set_ed_status(if list.is_empty() { "No artwork here. Go back or crop your poster." }
-                else { "Pick an image." }.into());
-            ED.with_borrow_mut(|e| e.urls = list.iter().map(|a| a.3.clone()).collect());
-            let tiles: Vec<Tile> = list.iter()
-                .map(|a| Tile { title: a.1.as_str().into(), ..Default::default() })
+        let list = gather(&game, id, &name, which);
+        for batch in list.chunks(8) {
+            let loaded: Vec<Option<DynamicImage>> = thread::scope(|scope| {
+                let jobs: Vec<_> = batch.iter().map(|a| scope.spawn(move || {
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    std::hash::Hash::hash(&a.1, &mut h);
+                    let bytes = art::fetch(&a.1, &format!("thumb-{:x}", std::hash::Hasher::finish(&h)))?;
+                    image::load_from_memory(&bytes).ok().map(|i| i.thumbnail(360, 360))
+                })).collect();
+                jobs.into_iter().map(|j| j.join().ok().flatten()).collect()
+            });
+            let ready: Vec<(Art, DynamicImage)> = batch.iter().cloned().zip(loaded)
+                .filter_map(|(a, i)| Some((a, i?)))
                 .collect();
-            app.set_thumbs(ModelRc::from(Rc::new(VecModel::from(tiles))));
-        });
-        for (i, (label, url)) in labels.into_iter().enumerate() {
-            let Some(img) = art::fetch(&url, &format!("thumb-{id}-{which}-{i}"))
-                .and_then(|b| image::load_from_memory(&b).ok()) else { continue };
-            let small = img.thumbnail(360, 360);
             let _ = weak.upgrade_in_event_loop(move |app| {
-                if current(turn) {
-                    let tile = Tile { title: label.into(), cover: picture(&small), has_cover: true };
-                    app.get_thumbs().set_row_data(i, tile);
+                if !current(turn) {
+                    return;
+                }
+                let model = app.get_thumbs();
+                let Some(tiles) = model.as_any().downcast_ref::<VecModel<Tile>>() else { return };
+                for (a, img) in ready {
+                    ED.with_borrow_mut(|e| e.urls.push(a.2));
+                    tiles.push(Tile { title: a.0.into(), cover: picture(&img), has_cover: true });
                 }
             });
         }
+        let _ = weak.upgrade_in_event_loop(move |app| {
+            if current(turn) {
+                let n = app.get_thumbs().row_count();
+                app.set_ed_status(if n == 0 { "Nothing found. Go back and try another name.".into() }
+                    else { format!("{n} images. Scroll and pick one.").into() });
+            }
+        });
     });
 }
 

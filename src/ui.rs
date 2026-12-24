@@ -413,15 +413,18 @@ export component App inherits Window {
                 TouchArea { clicked => { root.ed-choose(i); keys.focus(); } }
             }
         }
-        if editor == 2: Rectangle {
-            x: 48px; y: 220px; width: parent.width - 96px; height: parent.height - 230px; clip: true;
+        if editor == 2: Flickable {
+            x: 48px; y: 220px; width: parent.width - 96px; height: parent.height - 230px;
+            viewport-height: ceil(root.thumbs.length / root.columns) * 212px;
+            property <int> at: root.ed-cursor;
+            changed at => { self.viewport-y = -max(0px, min(self.viewport-height - self.height,
+                (floor(root.ed-cursor / root.columns) - 1) * 212px)); }
             for t[i] in root.thumbs: Rectangle {
-                x: mod(i, root.columns) * 190px;
-                y: (floor(i / root.columns) - max(0, floor(root.ed-cursor / root.columns) - 1)) * 212px;
+                x: mod(i, root.columns) * 190px; y: floor(i / root.columns) * 212px;
                 width: 180px; height: 204px;
                 Rectangle { y: 0; width: 180px; height: 180px; background: #ffffff0d; border-radius: 8px;
                     border-width: i == root.ed-cursor ? 3px : 0px; border-color: accent;
-                    if t.has-cover: Image { width: 174px; height: 174px; source: t.cover; image-fit: contain; }
+                    Image { width: 174px; height: 174px; source: t.cover; image-fit: contain; }
                 }
                 Text { y: 184px; text: t.title; color: #aeb6c8; font-size: 12px; }
                 TouchArea { clicked => { root.ed-choose(i); keys.focus(); } }
