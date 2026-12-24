@@ -35,6 +35,11 @@ export component App inherits Window {
     in-out property <float> crop-y;
     in-out property <float> zoom: 1;
     out property <int> columns: max(1, floor((self.width - 96px) / 190px));
+    in-out property <int> ed-tab;
+    in property <float> crop-aspect: 1;
+    in property <bool> custom-logo;
+    callback ed-pick-tab(int);
+    callback ed-saved();
     callback edit-cover();
     callback ed-search();
     callback ed-choose(int);
@@ -129,6 +134,8 @@ export component App inherits Window {
                 else if (e.text == Key.DownArrow) { root.ed-step(0, 1); }
                 else if (e.text == Key.Return) { root.ed-confirm(); }
                 else if (e.text == Key.Escape) { root.ed-back(); }
+                else if (e.text == "q") { root.ed-pick-tab(root.ed-tab - 1); }
+                else if (e.text == "e") { root.ed-pick-tab(root.ed-tab + 1); }
                 else if (e.text == "+" || e.text == "=") { root.ed-zoom(0.1); }
                 else if (e.text == "-") { root.ed-zoom(-0.1); }
                 else { return reject; }
@@ -274,6 +281,8 @@ export component App inherits Window {
             Text { x: ps5 ? 12px * k : 0; y: ps5 ? 12px * k : 0; text: r.label; color: #aeb6c8; font-size: 11px * k; }
             Text { x: ps5 ? 12px * k : 0; y: ps5 ? 34px * k : 16px * k; text: r.value; color: white; font-size: 17px * k; }
         }
+        if !ps5 && custom-logo: Image { x: left; y: sy - 170px * k; width: 360px * k; height: 150px * k;
+            source: game-logo; image-fit: contain; }
         if ps5 && show-title: Text { x: left + bw + 16px * k; y: sy + bw * ratio - self.height - 4px;
             text: heading; color: white; font-size: title-size * k; font-weight: 300; }
         if ps5: Image { x: left; y: parent.height - 330px * k; width: 340px * k; height: 150px * k;
@@ -378,17 +387,24 @@ export component App inherits Window {
         Text { x: 48px; y: 28px; text: ed-title; font-size: 28px; color: white; }
         Text { x: 48px; y: 68px; text: ed-info; font-size: 14px; color: #aeb6c8; }
         HorizontalLayout { x: parent.width - self.preferred-width - 32px; y: 30px; height: 34px; width: self.preferred-width; spacing: 8px;
-            Button { text: "Crop my poster"; clicked => { root.ed-own(); keys.focus(); } }
+            if ed-tab != 3: Button { text: "Use current art"; clicked => { root.ed-own(); keys.focus(); } }
             Button { text: "Automatic"; clicked => { root.ed-reset(); keys.focus(); } }
             Button { text: "Back"; clicked => { root.ed-back(); keys.focus(); } }
         }
-        HorizontalLayout { x: 48px; y: 100px; width: min(620px, parent.width - 96px); height: 36px; spacing: 8px;
+        HorizontalLayout { x: 48px; y: 96px; height: 36px; width: self.preferred-width; spacing: 10px;
+            for n[i] in ["Home card", "Background", "Poster", "Logo"]: Rectangle {
+                width: 130px; border-radius: 18px; background: i == ed-tab ? #ffffff2e : #ffffff0a;
+                Text { text: n; color: i == ed-tab ? white : #98a2ba; font-size: 15px; }
+                TouchArea { clicked => { root.ed-pick-tab(i); keys.focus(); } }
+            }
+        }
+        HorizontalLayout { x: 48px; y: 144px; width: min(620px, parent.width - 96px); height: 36px; spacing: 8px;
             LineEdit { text <=> root.query; placeholder-text: "Game name"; accepted => { root.ed-search(); keys.focus(); } }
             Button { text: "Search"; clicked => { root.ed-search(); keys.focus(); } }
         }
-        Text { x: 48px; y: 148px; text: ed-status; color: #ffd479; }
+        Text { x: 48px; y: 190px; text: ed-status; color: #ffd479; }
         if editor == 1: Rectangle {
-            x: 48px; y: 180px; width: min(620px, parent.width - 96px); height: parent.height - 190px;
+            x: 48px; y: 220px; width: min(620px, parent.width - 96px); height: parent.height - 230px;
             for name[i] in root.results: Rectangle {
                 x: 0; y: i * 48px; width: parent.width; height: 44px; border-radius: 8px;
                 background: #ffffff0d; border-width: i == root.ed-cursor ? 2px : 0px; border-color: white;
@@ -398,7 +414,7 @@ export component App inherits Window {
             }
         }
         if editor == 2: Rectangle {
-            x: 48px; y: 180px; width: parent.width - 96px; height: parent.height - 190px; clip: true;
+            x: 48px; y: 220px; width: parent.width - 96px; height: parent.height - 230px; clip: true;
             for t[i] in root.thumbs: Rectangle {
                 x: mod(i, root.columns) * 190px;
                 y: (floor(i / root.columns) - max(0, floor(root.ed-cursor / root.columns) - 1)) * 212px;
@@ -412,12 +428,14 @@ export component App inherits Window {
             }
         }
         if editor == 3: Rectangle {
-            property <length> box: min(460px, parent.height - 290px);
-            property <float> scale: (self.box / 1px) / min(crop-w, crop-h) * zoom;
+            property <length> bh: min(460px, parent.height - 330px);
+            property <length> box: min(self.bh * crop-aspect, parent.width - 96px);
+            property <length> boxh: self.box / crop-aspect;
+            property <float> scale: max((self.box / 1px) / crop-w, (self.boxh / 1px) / crop-h) * zoom;
             property <length> iw: crop-w * scale * 1px;
             property <length> ih: crop-h * scale * 1px;
-            x: (parent.width - self.width) / 2; y: 180px; width: self.box; height: self.box + 60px;
-            Rectangle { y: 0; width: parent.box; height: parent.box; clip: true; border-width: 3px; border-color: white;
+            x: (parent.width - self.width) / 2; y: 220px; width: self.box; height: self.boxh + 60px;
+            Rectangle { y: 0; width: parent.box; height: parent.boxh; clip: true; border-width: 3px; border-color: white;
                 Image { width: iw; height: ih; x: -(iw - parent.width) * crop-x; y: -(ih - parent.height) * crop-y;
                     source: crop-image; }
                 TouchArea {
@@ -430,10 +448,10 @@ export component App inherits Window {
                     }
                 }
             }
-            HorizontalLayout { y: parent.box + 16px; height: 36px; spacing: 8px; alignment: center;
+            HorizontalLayout { y: parent.boxh + 16px; height: 36px; spacing: 8px; alignment: center;
                 Button { text: "Zoom −"; clicked => { root.ed-zoom(-0.1); keys.focus(); } }
                 Button { text: "Zoom +"; clicked => { root.ed-zoom(0.1); keys.focus(); } }
-                Button { text: "Save cover"; clicked => { root.ed-save(); keys.focus(); } }
+                Button { text: "Save"; clicked => { root.ed-save(); keys.focus(); } }
             }
         }
     }

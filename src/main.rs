@@ -302,6 +302,7 @@ fn focus(app: &App) {
     });
     set_stats(app, vec![row("Time played", time.as_str())]);
     app.set_game_logo(Image::default());
+    app.set_custom_logo(false);
     let Some(g) = current else { return };
 
     // Wait until scrolling pauses before fetching anything heavy.
@@ -335,6 +336,8 @@ fn focus(app: &App) {
             let _ = logo_weak.upgrade_in_event_loop(move |app| {
                 if STATE.with_borrow(|s| s.generation) == generation {
                     app.set_game_logo(Image::from_rgba8(px));
+                    let custom = STATE.with_borrow(|s| s.games.get(s.index).is_some_and(art::has_custom_logo));
+                    app.set_custom_logo(custom);
                 }
             });
         });
@@ -471,9 +474,6 @@ fn edit_cover(app: &App) {
         })
     });
     let Some((game, details)) = found else { return };
-    if settings::value("shape") != "Square" {
-        return app.set_status("Cover editing works with square cards.".into());
-    }
     sound::confirm();
     editor::open(app, game, details);
 }
@@ -665,6 +665,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
     }
     on!(on_edit_cover, |a| edit_cover(&a));
+    on!(on_ed_pick_tab, |a, t| editor::set_tab(&a, t));
+    on!(on_ed_saved, |a| reload(&a));
     on!(on_ed_search, |a| editor::search(&a));
     on!(on_ed_choose, |a, i| editor::choose(&a, i as usize));
     on!(on_ed_own, |a| editor::own_poster(&a));
@@ -767,8 +769,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     gilrs::Button::DPadRight => editor::step(&app, 1, 0),
                     gilrs::Button::DPadUp => editor::step(&app, 0, -1),
                     gilrs::Button::DPadDown => editor::step(&app, 0, 1),
-                    gilrs::Button::LeftTrigger => editor::zoom(&app, -0.1),
-                    gilrs::Button::RightTrigger => editor::zoom(&app, 0.1),
+                    gilrs::Button::LeftTrigger if app.get_editor() == 3 => editor::zoom(&app, -0.1),
+                    gilrs::Button::LeftTrigger => editor::set_tab(&app, app.get_ed_tab() - 1),
+                    gilrs::Button::RightTrigger if app.get_editor() == 3 => editor::zoom(&app, 0.1),
+                    gilrs::Button::RightTrigger => editor::set_tab(&app, app.get_ed_tab() + 1),
                     gilrs::Button::West => editor::own_poster(&app),
                     gilrs::Button::East => editor::back(&app),
                     gilrs::Button::South => {

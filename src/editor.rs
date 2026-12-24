@@ -8,10 +8,18 @@ use std::{cell::RefCell, rc::Rc, thread};
 struct Editor {
     game: Option<Game>,
     ids: Vec<u64>,
+    picked: Option<u64>,
     urls: Vec<String>,
     source: Option<DynamicImage>,
     /// Bumped on every new request so late replies are ignored.
     turn: u64,
+}
+
+/// (saved file, crop width / height) for the Home card, Background, Poster and Logo tabs.
+const TABS: [(&str, f32); 4] = [("chosen2", 1.0), ("chosen-bg", 16.0 / 9.0), ("chosen-poster", 2.0 / 3.0), ("chosen-logo", 0.0)];
+
+fn tab(app: &App) -> (&'static str, f32) {
+    TABS[app.get_ed_tab().clamp(0, 3) as usize]
 }
 
 thread_local! {
@@ -38,12 +46,17 @@ pub fn open(app: &App, game: Game, details: String) {
     app.set_ed_title(game.title.clone().into());
     app.set_ed_info(details.into());
     app.set_query(game.title.replace('_', " ").into());
-    ED.with_borrow_mut(|e| e.game = Some(game));
+    ED.with_borrow_mut(|e| {
+        e.game = Some(game);
+        e.picked = None;
+    });
+    app.set_ed_tab(0);
     search(app);
 }
 
 /// Step 1: games whose name matches the search box.
 pub fn search(app: &App) {
+    ED.with_borrow_mut(|e| e.picked = None);
     let turn = next_turn();
     let query = app.get_query().trim().to_string();
     app.set_editor(1);
@@ -83,13 +96,16 @@ pub fn search(app: &App) {
 /// Step 2: every cover for the chosen game, square ones first.
 fn show_art(app: &App, id: u64) {
     let turn = next_turn();
+    ED.with_borrow_mut(|e| e.picked = Some(id));
+    let which = app.get_ed_tab();
+    let kind = ["grids", "heroes", "grids", "logos"][which.clamp(0, 3) as usize];
     app.set_editor(2);
     app.set_ed_cursor(0);
     app.set_thumbs(ModelRc::default());
     app.set_ed_status("Loading artwork…".into());
     let weak = app.as_weak();
     thread::spawn(move || {
-        let reply = art::api(&format!("grids/game/{id}?types=static"));
+        let reply = art::api(&format!("{kind}/game/{id}?types=static"));
         let mut list: Vec<(bool, String, String, String)> = reply
             .as_ref()
             .and_then(|v| v["data"].as_array())
@@ -101,7 +117,10 @@ fn show_art(app: &App, id: u64) {
                 Some((w == h, format!("{w}×{h}"), thumb, a["url"].as_str()?.to_string()))
             })
             .collect();
-        list.sort_by_key(|a| !a.0);
+        if which == 2 {
+            list.retain(|a| a.1.split_once('×').is_some_and(|(w, h)| w.parse::<u32>().unwrap_or(0) < h.parse().unwrap_or(0)));
+        }
+        list.sort_by_key(|a| which == 0 && !a.0);
         list.truncate(18);
         let labels: Vec<(String, String)> = list.iter().map(|a| (a.1.clone(), a.2.clone())).collect();
         let _ = weak.upgrade_in_event_loop(move |app| {
@@ -109,7 +128,7 @@ fn show_art(app: &App, id: u64) {
                 return;
             }
             app.set_ed_status(if list.is_empty() { "No artwork here. Go back or crop your poster." }
-                else { "Pick a cover. Anything not square opens the cropper." }.into());
+                else { "Pick an image." }.into());
             ED.with_borrow_mut(|e| e.urls = list.iter().map(|a| a.3.clone()).collect());
             let tiles: Vec<Tile> = list.iter()
                 .map(|a| Tile { title: a.1.as_str().into(), ..Default::default() })
@@ -117,7 +136,7 @@ fn show_art(app: &App, id: u64) {
             app.set_thumbs(ModelRc::from(Rc::new(VecModel::from(tiles))));
         });
         for (i, (label, url)) in labels.into_iter().enumerate() {
-            let Some(img) = art::fetch(&url, &format!("thumb-{id}-{i}"))
+            let Some(img) = art::fetch(&url, &format!("thumb-{id}-{which}-{i}"))
                 .and_then(|b| image::load_from_memory(&b).ok()) else { continue };
             let small = img.thumbnail(360, 360);
             let _ = weak.upgrade_in_event_loop(move |app| {
@@ -132,6 +151,7 @@ fn show_art(app: &App, id: u64) {
 
 /// Step 3: load an image (online or your own poster) into the cropper.
 fn load(app: &App, url: Option<String>) {
+    let which = app.get_ed_tab();
     let Some(game) = ED.with_borrow(|e| e.game.clone()) else { return };
     let turn = next_turn();
     app.set_ed_status("Loading image…".into());
@@ -139,7 +159,7 @@ fn load(app: &App, url: Option<String>) {
     thread::spawn(move || {
         let bytes = match &url {
             Some(u) => art::fetch(u, &art::key(&game, "editing-tmp")),
-            None => art::art(&game, false),
+            None => art::art(&game, which == 1),
         };
         // A temporary download must not be reused for the next pick.
         let _ = std::fs::remove_file(store::dir().join("art").join(art::key(&game, "editing-tmp")));
@@ -151,16 +171,25 @@ fn load(app: &App, url: Option<String>) {
             let Some(img) = img else {
                 return app.set_ed_status("Couldn't load that image.".into());
             };
+            let aspect = tab(&app).1;
+            // Logos keep their shape and transparency: no cropping.
+            if aspect == 0.0 {
+                ED.with_borrow_mut(|e| e.source = Some(img));
+                app.set_editor(3);
+                save(&app);
+                return app.invoke_ed_saved();
+            }
+            app.set_crop_aspect(aspect);
             app.set_crop_image(picture(&img));
             app.set_crop_w(img.width() as f32);
             app.set_crop_h(img.height() as f32);
             app.set_crop_x(0.5);
             app.set_crop_y(0.5);
             app.set_zoom(1.0);
-            let square = img.width() == img.height();
+            let exact = (img.width() as f32 / img.height() as f32 - aspect).abs() < 0.02;
             ED.with_borrow_mut(|e| e.source = Some(img));
             app.set_editor(3);
-            app.set_ed_status(if square { "Already square. Save it, or zoom in." }
+            app.set_ed_status(if exact { "It already fits. Save it, or zoom in." }
                 else { "Drag or use the arrows to frame it, then save." }.into());
         });
     });
@@ -190,16 +219,24 @@ pub fn choose(app: &App, i: usize) {
 pub fn save(app: &App) -> bool {
     let result = ED.with_borrow(|e| {
         let (img, game) = (e.source.as_ref()?, e.game.as_ref()?);
-        let side = (img.width().min(img.height()) as f32 / app.get_zoom()) as u32;
-        let x = ((img.width() - side) as f32 * app.get_crop_x()) as u32;
-        let y = ((img.height() - side) as f32 * app.get_crop_y()) as u32;
-        let path = store::dir().join("art").join(art::key(game, "chosen2"));
-        img.crop_imm(x, y, side, side).save_with_format(path, ImageFormat::Png).ok()
+        let (file, aspect) = tab(app);
+        let path = store::dir().join("art").join(art::key(game, file));
+        if aspect == 0.0 {
+            return img.save_with_format(path, ImageFormat::Png).ok();
+        }
+        let (w, h) = (img.width() as f32, img.height() as f32);
+        let cw = w.min(h * aspect) / app.get_zoom();
+        let ch = cw / aspect;
+        let x = (w - cw) * app.get_crop_x();
+        let y = (h - ch) * app.get_crop_y();
+        img.crop_imm(x as u32, y as u32, cw as u32, ch as u32)
+            .save_with_format(path, ImageFormat::Png)
+            .ok()
     });
     if result.is_some() {
         app.set_editor(0);
     } else {
-        app.set_ed_status("Couldn't save the cover.".into());
+        app.set_ed_status("Couldn't save that image.".into());
     }
     result.is_some()
 }
@@ -207,7 +244,7 @@ pub fn save(app: &App) -> bool {
 pub fn reset(app: &App) {
     ED.with_borrow(|e| {
         if let Some(g) = &e.game {
-            let _ = std::fs::remove_file(store::dir().join("art").join(art::key(g, "chosen2")));
+            let _ = std::fs::remove_file(store::dir().join("art").join(art::key(g, tab(app).0)));
         }
     });
     app.set_editor(0);
@@ -250,4 +287,13 @@ pub fn confirm(app: &App) -> bool {
 
 pub fn zoom(app: &App, by: f32) {
     app.set_zoom((app.get_zoom() + by).clamp(1.0, 3.0));
+}
+
+/// Switching tabs keeps the game you already chose.
+pub fn set_tab(app: &App, to: i32) {
+    app.set_ed_tab(to.rem_euclid(4));
+    match ED.with_borrow(|e| e.picked) {
+        Some(id) => show_art(app, id),
+        None => app.set_editor(1),
+    }
 }

@@ -119,7 +119,8 @@ pub fn cover(g: &Game, square: bool, width: u32) -> Option<Pixels> {
     if square {
         return square_tile(g, width).map(pixels);
     }
-    let img = image::load_from_memory(&art(g, false)?).ok()?;
+    let bytes = fetch("", &key(g, "chosen-poster")).or_else(|| art(g, false))?;
+    let img = image::load_from_memory(&bytes).ok()?;
     Some(pixels(fit(img, width, width * 3 / 2)))
 }
 
@@ -235,6 +236,9 @@ fn square_tile(g: &Game, size: u32) -> Option<image::DynamicImage> {
 }
 
 fn logo_bytes(g: &Game) -> Option<Vec<u8>> {
+    if let Some(own) = fetch("", &key(g, "chosen-logo")) {
+        return Some(own);
+    }
     let id = if g.source == "Steam" { g.id.clone() } else { profile::find_app(&g.title)? };
     let found = steam::game(&id, &g.title, true);
     let url = found.hero.replace("library_hero.jpg", "logo.png");
@@ -246,8 +250,12 @@ pub fn logo(g: &Game) -> Option<Pixels> {
     Some(pixels(fit(image::load_from_memory(&logo_bytes(g)?).ok()?, 960, 480)))
 }
 
+pub fn has_custom_logo(g: &Game) -> bool {
+    dir().join("art").join(key(g, "chosen-logo")).exists()
+}
+
 pub fn wallpaper(g: &Game, blur: f32) -> Option<Pixels> {
-    let bytes = art(g, true).or_else(|| sgdb(g, "heroes", "", "sgdb-hero3"))?;
+    let bytes = fetch("", &key(g, "chosen-bg")).or_else(|| art(g, true)).or_else(|| sgdb(g, "heroes", "", "sgdb-hero3"))?;
     let img = image::load_from_memory(&bytes).ok()?;
     let img = fit(img, 3840, 2160);
     Some(pixels(if blur > 0.0 { fit(img, 1600, 1600).blur(blur) } else { img }))
