@@ -1,5 +1,7 @@
 mod art;
 mod editor;
+mod categories;
+mod media;
 mod itch;
 mod local;
 mod profile;
@@ -107,7 +109,6 @@ fn apply(app: &App) {
     app.set_show_title(v("title") == "On");
     app.set_show_info(v("info") == "On");
     app.set_show_hints(v("hints") == "On");
-    app.window().set_fullscreen(v("start_full") == "On" && !std::env::args().any(|a| a == "--windowed"));
     app.set_ps5(v("layout") == "PS5");
     app.set_moving(v("drift") == "On");
     tick_clock(app);
@@ -123,6 +124,9 @@ fn apply(app: &App) {
             settings::Kind::Choice(c) if c.contains(&"On") => (1, value, 0.0),
             settings::Kind::Choice(_) => (0, value, 0.0),
             settings::Kind::Slider(min, max, _, _, unit) => (2, format!("{value}{unit}"), (n(x.1) - min) / (max - min)),
+            settings::Kind::Action if x.1 == "wp_pick" => (0, media::current()
+                .and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+                .unwrap_or_else(|| "Game art".into()), 0.0),
             settings::Kind::Action => (3, value, 0.0),
         };
         Setting { label: x.2.into(), value: text.into(), kind, frac }
@@ -165,7 +169,7 @@ fn changed(app: &App, key: &str) {
     match key {
         "shape" | "sort" => reload(app),
         "blur_px" => focus(app),
-        "card_size" | "start_full" => {
+        "card_size" => {
             // Old pictures stay up until the sharper ones arrive.
             STATE.with_borrow_mut(|s| {
                 s.requested.clear();
@@ -179,28 +183,30 @@ fn changed(app: &App, key: &str) {
 
 fn run_action(app: &App, key: &str) {
     match key {
-        "wallpaper" => {
-            let full = app.window().is_fullscreen();
-            app.window().set_fullscreen(false);
-            let file = rfd::FileDialog::new().add_filter("Wallpaper image", &["png", "jpg", "jpeg", "webp"]).pick_file();
-            app.window().set_fullscreen(full);
-            if let Some(path) = file {
-                match std::fs::read(&path) {
-                    Ok(bytes) => match image::load_from_memory(&bytes) {
-                        Ok(img) => {
-                            let rgba = img.to_rgba8();
-                            let size = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height());
-                            let _ = store::set("custom_wallpaper", &path.to_string_lossy());
-                            app.set_wall_a(Image::from_rgba8(size.clone()));
-                            app.set_wall_b(Image::from_rgba8(size));
-                            app.set_show_a(true);
-                            app.set_status("Wallpaper updated. GIF and video wallpapers are not supported yet.".into());
-                        }
-                        Err(e) => app.set_status(format!("Could not load wallpaper: {e}").into()),
-                    },
-                    Err(e) => app.set_status(e.to_string().into()),
+        "edit_home" => {
+            app.set_in_settings(false);
+            app.set_editing_home(true);
+        }
+        "wp_add" => {
+            let filter = ["png", "jpg", "jpeg", "webp", "gif", "mp4", "webm", "mkv", "mov"];
+            if let Some(path) = pick_file(app, &filter) {
+                match media::add(&path) {
+                    Ok(saved) => select_wallpaper(app, &saved.to_string_lossy()),
+                    Err(e) => app.set_status(e.into()),
                 }
             }
+        }
+        "wp_pick" => cycle_wallpaper(app, 1),
+        "wp_remove" => {
+            if let Some(path) = media::current() {
+                media::stop();
+                let _ = std::fs::remove_file(path);
+                select_wallpaper(app, "");
+            }
+        }
+        "logo_reset" => {
+            let _ = store::set("app_logo", "");
+            app.set_logo(icon(include_str!("../assets/logo.svg")));
         }
         "app_logo" => {
             let full = app.window().is_fullscreen();
@@ -219,7 +225,10 @@ fn run_action(app: &App, key: &str) {
                 };
                 if let Some(img) = loaded {
                     app.set_logo(img);
-                    let _ = store::set("app_logo", &path.to_string_lossy());
+                    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+                    let kept = store::dir().join(format!("logo.{ext}"));
+                    let _ = std::fs::copy(&path, &kept);
+                    let _ = store::set("app_logo", &kept.to_string_lossy());
                     app.set_status("App logo updated.".into());
                 } else { app.set_status("Could not load that logo file.".into()); }
             }
@@ -253,7 +262,15 @@ fn nav(app: &App, x: i32, y: i32) {
     let key = rows(tab)[row];
     let kind = &settings::ALL.iter().find(|s| s.1 == key).unwrap().3;
     match kind {
-        settings::Kind::Action if x == 2 => return run_action(app, key),
+        settings::Kind::Action if x == 2 => {
+            run_action(app, key);
+            return apply(app);
+        }
+        settings::Kind::Action if key == "wp_pick" && x != 0 => {
+            cycle_wallpaper(app, x);
+            show_preview(app);
+            return apply(app);
+        }
         settings::Kind::Slider(..) if x == -1 || x == 1 => {
             settings::cycle(key, x);
             show_preview(app);
@@ -308,10 +325,20 @@ fn reload(app: &App) {
         let keep = s.games.get(s.index).map(|g| (g.source.clone(), g.id.clone()));
         s.games = store::load();
         let category = s.category.clone();
-        if category != "All games" {
-            let source = match category.as_str() { "Steam" => "Steam", "itch.io" => "itch.io", "Linux" => "Linux", "Non-Steam" => "Non-Steam", _ => "" };
-            if !source.is_empty() { s.games.retain(|g| g.source == source); }
+        let collections = categories::collections();
+        let tagged: Vec<Vec<String>> = s.games.iter().map(|g| categories::of(g, &collections)).collect();
+        let mut names: Vec<String> = tagged.iter().flatten().cloned().collect();
+        names.sort();
+        names.dedup();
+        names.insert(0, "All games".into());
+        app.set_cat_index(names.iter().position(|n| *n == category).unwrap_or(0) as i32);
+        app.set_category(category.as_str().into());
+        if names.contains(&category) && category != "All games" {
+            let mut keep_it = tagged.iter().map(|t| t.contains(&category));
+            s.games.retain(|_| keep_it.next().unwrap_or(false));
         }
+        let names: Vec<SharedString> = names.iter().map(|n| n.as_str().into()).collect();
+        app.set_categories(ModelRc::from(Rc::new(VecModel::from(names))));
         let times = &s.playtime;
         match sort.as_str() {
             "Most played" => s.games.sort_by_key(|g| std::cmp::Reverse(times.get(&g.id).copied().unwrap_or(0))),
@@ -354,7 +381,7 @@ fn focus(app: &App) {
         if STATE.with_borrow(|s| s.generation) != generation {
             return;
         }
-        if store::get("custom_wallpaper").is_none() {
+        if media::current().is_none() {
             let (art_game, art_weak) = (g.clone(), weak.clone());
             thread::spawn(move || {
                 let px = art::wallpaper(&art_game, blur);
@@ -517,6 +544,58 @@ fn edit_cover(app: &App) {
     editor::open(app, game, details);
 }
 
+fn pick_file(app: &App, types: &[&str]) -> Option<std::path::PathBuf> {
+    let full = app.window().is_fullscreen();
+    app.window().set_fullscreen(false);
+    let file = rfd::FileDialog::new().add_filter("Files", types).pick_file();
+    app.window().set_fullscreen(full);
+    file
+}
+
+fn select_wallpaper(app: &App, path: &str) {
+    let _ = store::set("custom_wallpaper", path);
+    media::play(app.as_weak());
+    if path.is_empty() {
+        focus(app);
+    }
+}
+
+fn cycle_wallpaper(app: &App, by: i32) {
+    let mut all = vec![String::new()];
+    all.extend(media::list().iter().map(|p| p.to_string_lossy().into_owned()));
+    let now = media::current().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    let at = all.iter().position(|p| *p == now).unwrap_or(0) as i32;
+    select_wallpaper(app, &all[(at + by).rem_euclid(all.len() as i32) as usize]);
+}
+
+fn cycle_category(app: &App, by: i32) {
+    let list = app.get_categories();
+    let next = (app.get_cat_index() + by).rem_euclid(list.row_count().max(1) as i32);
+    if let Some(name) = list.row_data(next as usize) {
+        app.invoke_select_category(name);
+    }
+}
+
+fn home_load(app: &App) {
+    let get = |k: &str| store::get(k).and_then(|v| v.parse::<f32>().ok()).unwrap_or(-1.0);
+    app.set_clock_x(get("clock_x"));
+    app.set_clock_y(get("clock_y"));
+    app.set_date_x(get("date_x"));
+    app.set_date_y(get("date_y"));
+}
+
+/// Moves the selected element by 1% of the screen per press.
+fn home_nudge(app: &App, x: i32, y: i32) {
+    let step = |v: f32, d: i32, start: f32| ((if v < 0.0 { start } else { v }) + d as f32 * 0.01).clamp(0.0, 1.0);
+    if app.get_edit_target() == 0 {
+        app.set_clock_x(step(app.get_clock_x(), x, 0.0));
+        app.set_clock_y(step(app.get_clock_y(), y, 0.97));
+    } else {
+        app.set_date_x(step(app.get_date_x(), x, 0.0));
+        app.set_date_y(step(app.get_date_y(), y, 1.0));
+    }
+}
+
 fn step(app: &App, by: i32) {
     let moved = STATE.with_borrow_mut(|s| {
         let last = s.games.len().saturating_sub(1) as i32;
@@ -583,16 +662,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         if let Some(img) = custom_logo { app.set_logo(img); }
     }
-    if let Some(path) = store::get("custom_wallpaper") {
-        if let Ok(bytes) = std::fs::read(path) {
-            if let Ok(img) = image::load_from_memory(&bytes) {
-                let rgba = img.to_rgba8();
-                let px = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height());
-                app.set_wall_a(Image::from_rgba8(px.clone()));
-                app.set_wall_b(Image::from_rgba8(px));
-            }
-        }
-    }
+    media::play(app.as_weak());
+    home_load(&app);
     app.set_gear_icon(icon(include_str!("../assets/gear.svg")));
     app.set_chat_icon(icon(include_str!("../assets/chat.svg")));
     app.set_trophy_icon(icon(include_str!("../assets/trophy.svg")));
@@ -600,6 +671,39 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     app.set_square_icon(icon(include_str!("../assets/square.svg")));
     app.set_triangle_icon(icon(include_str!("../assets/triangle.svg")));
     app.set_options_icon(icon(include_str!("../assets/options.svg")));
+    let w = app.as_weak();
+    app.on_cycle_category(move |by| { if let Some(a) = w.upgrade() { cycle_category(&a, by) } });
+    let w = app.as_weak();
+    app.on_home_nudge(move |x, y| { if let Some(a) = w.upgrade() { home_nudge(&a, x, y) } });
+    let w = app.as_weak();
+    app.on_home_cancel(move || { if let Some(a) = w.upgrade() { home_load(&a); a.set_editing_home(false); } });
+    let w = app.as_weak();
+    app.on_home_reset(move || {
+        if let Some(a) = w.upgrade() {
+            a.set_clock_x(-1.0);
+            a.set_clock_y(-1.0);
+            a.set_date_x(-1.0);
+            a.set_date_y(-1.0);
+        }
+    });
+    let w = app.as_weak();
+    app.on_home_save(move || {
+        if let Some(a) = w.upgrade() {
+            for (k, v) in [("clock_x", a.get_clock_x()), ("clock_y", a.get_clock_y()),
+                           ("date_x", a.get_date_x()), ("date_y", a.get_date_y())] {
+                let _ = store::set(k, &v.to_string());
+            }
+            a.set_editing_home(false);
+        }
+    });
+    // Look up genres in the background, then rebuild the category row.
+    let w = app.as_weak();
+    thread::spawn(move || {
+        if categories::refresh() {
+            let _ = w.upgrade_in_event_loop(|a| if !a.get_signing_in() { reload(&a) });
+        }
+    });
+
     let w = app.as_weak();
     app.on_select_category(move |category| {
         if let Some(app) = w.upgrade() {
@@ -815,6 +919,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let w = app.as_weak();
     let timer = slint::Timer::default();
     let mut ticks = 0u32;
+    let mut stick = [false; 2];
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(30), move || {
         let Some(app) = w.upgrade() else { return };
         if ticks % 300 == 0 {
@@ -823,7 +928,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ticks = ticks.wrapping_add(1);
         let Some(pad) = pad.as_mut() else { return };
         while let Some(event) = pad.next_event() {
-            let gilrs::EventType::ButtonPressed(mut button, _) = event.event else { continue };
+            let mut button = match event.event {
+                gilrs::EventType::ButtonPressed(b, _) => b,
+                gilrs::EventType::AxisChanged(axis, v, _) => {
+                    use gilrs::{Axis, Button};
+                    let (slot, low, high) = match axis {
+                        Axis::LeftStickX => (0, Button::DPadLeft, Button::DPadRight),
+                        Axis::LeftStickY => (1, Button::DPadDown, Button::DPadUp),
+                        _ => continue,
+                    };
+                    // One press per push; the stick must return to the middle first.
+                    let held = stick[slot];
+                    stick[slot] = v.abs() > if held { 0.3 } else { 0.6 };
+                    if held || !stick[slot] {
+                        continue;
+                    }
+                    if v < 0.0 { low } else { high }
+                }
+                _ => continue,
+            };
             if settings::value("swap") == "On" {
                 button = match button {
                     gilrs::Button::South => gilrs::Button::East,
@@ -835,6 +958,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if !app.window().is_visible() || app.get_signing_in() {
                 if button == gilrs::Button::Start && app.get_signing_in() && !app.get_busy() {
                     show_library(&app);
+                }
+                continue;
+            }
+            if app.get_editing_home() {
+                match button {
+                    gilrs::Button::DPadLeft => home_nudge(&app, -1, 0),
+                    gilrs::Button::DPadRight => home_nudge(&app, 1, 0),
+                    gilrs::Button::DPadUp => home_nudge(&app, 0, -1),
+                    gilrs::Button::DPadDown => home_nudge(&app, 0, 1),
+                    gilrs::Button::North => app.set_edit_target(1 - app.get_edit_target()),
+                    gilrs::Button::West => app.invoke_home_reset(),
+                    gilrs::Button::South => app.invoke_home_save(),
+                    gilrs::Button::East => app.invoke_home_cancel(),
+                    _ => {}
                 }
                 continue;
             }
@@ -889,6 +1026,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 continue;
             }
             match button {
+                gilrs::Button::LeftTrigger2 => cycle_category(&app, -1),
+                gilrs::Button::RightTrigger2 => cycle_category(&app, 1),
                 gilrs::Button::Select => edit_cover(&app),
                 gilrs::Button::West => open_panel(&app, 2),
                 gilrs::Button::North => open_panel(&app, 1),
@@ -908,13 +1047,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             app.set_splash(false);
         }
     });
-    let fullscreen = (settings::value("start_full") == "On" || std::env::args().any(|a| a == "--fullscreen")) && !std::env::args().any(|a| a == "--windowed");
-    if fullscreen {
-        let weak = app.as_weak();
-        slint::Timer::single_shot(Duration::from_millis(120), move || {
-            if let Some(app) = weak.upgrade() { app.window().set_fullscreen(true); }
-        });
+    // Ask before the window is shown and again after, as some compositors ignore the first.
+    if !std::env::args().any(|a| a == "--windowed") {
+        app.window().set_fullscreen(true);
+        for delay in [150, 700] {
+            let weak = app.as_weak();
+            slint::Timer::single_shot(Duration::from_millis(delay), move || {
+                if let Some(app) = weak.upgrade() {
+                    app.window().set_fullscreen(true);
+                }
+            });
+        }
     }
     app.run()?;
+    media::stop();
     Ok(())
 }

@@ -14,6 +14,12 @@ use Kind::*;
 const SHOW: Kind = Choice(&["On", "Off"]);
 
 pub const ALL: &[(usize, &str, &str, Kind)] = &[
+    (0, "edit_home", "Edit home screen", Action),
+    (0, "wp_add", "Add wallpaper (image, GIF, video)", Action),
+    (0, "wp_pick", "Wallpaper", Action),
+    (0, "wp_remove", "Remove this wallpaper", Action),
+    (0, "app_logo", "Upload app logo", Action),
+    (0, "logo_reset", "Restore default logo", Action),
     (0, "layout", "Home layout", Choice(&["Classic", "PS5"])),
     (0, "drift", "Moving background", SHOW),
     (0, "accent", "Accent colour", Choice(&["White", "Blue", "Red", "Green", "Purple", "Pink", "Orange", "Yellow", "Cyan"])),
@@ -31,13 +37,10 @@ pub const ALL: &[(usize, &str, &str, Kind)] = &[
     (0, "info", "Playtime and achievements", SHOW),
     (0, "hints", "Button hints", SHOW),
     (1, "volume", "Interface volume", Slider(0.0, 100.0, 10.0, 60.0, "%")),
-    (2, "start_full", "Full screen", Choice(&["On", "Off"])),
     (2, "clock", "Clock", SHOW),
     (2, "hours", "Time format", Choice(&["24-hour", "12-hour"])),
     (2, "date", "Date", SHOW),
     (3, "swap", "Use Circle to confirm", Choice(&["Off", "On"])),
-    (0, "wallpaper", "Add wallpaper", Action),
-    (0, "app_logo", "Upload app logo", Action),
     (4, "accounts", "Game accounts", Action),
     (4, "rescan", "Rescan for games", Action),
 ];

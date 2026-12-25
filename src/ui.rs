@@ -7,6 +7,117 @@ export struct Row { label: string, value: string }
 
 export struct Setting { label: string, value: string, kind: int, frac: float }
 
+component PadDiagram inherits Rectangle {
+ property <float> s: min(self.width / 500px, self.height / 360px);
+ Rectangle { width: 500px * parent.s; height: 360px * parent.s;
+  Image { width: 100%; height: 100%; source: @image-url("../assets/controller.svg"); }
+  Text { x: 4.0px * root.s; y: 18px * root.s; width: 104.0px * root.s; text: "L2"; font-size: 10px * root.s; color: white; horizontal-alignment: right; }
+  Text { x: 4.0px * root.s; y: 31px * root.s; width: 104.0px * root.s; text: "Previous category"; font-size: 8px * root.s; color: #9fb0d0; horizontal-alignment: right; }
+  Text { x: 4.0px * root.s; y: 54px * root.s; width: 104.0px * root.s; text: "L1"; font-size: 10px * root.s; color: white; horizontal-alignment: right; }
+  Text { x: 4.0px * root.s; y: 67px * root.s; width: 104.0px * root.s; text: "Previous tab / shrink"; font-size: 8px * root.s; color: #9fb0d0; horizontal-alignment: right; }
+  Text { x: 4.0px * root.s; y: 90px * root.s; width: 104.0px * root.s; text: "Create"; font-size: 10px * root.s; color: white; horizontal-alignment: right; }
+  Text { x: 4.0px * root.s; y: 103px * root.s; width: 104.0px * root.s; text: "Edit game art"; font-size: 8px * root.s; color: #9fb0d0; horizontal-alignment: right; }
+  Text { x: 4.0px * root.s; y: 126px * root.s; width: 104.0px * root.s; text: "D-pad"; font-size: 10px * root.s; color: white; horizontal-alignment: right; }
+  Text { x: 4.0px * root.s; y: 139px * root.s; width: 104.0px * root.s; text: "Browse and navigate"; font-size: 8px * root.s; color: #9fb0d0; horizontal-alignment: right; }
+  Text { x: 4.0px * root.s; y: 180px * root.s; width: 104.0px * root.s; text: "Left stick"; font-size: 10px * root.s; color: white; horizontal-alignment: right; }
+  Text { x: 4.0px * root.s; y: 193px * root.s; width: 104.0px * root.s; text: "Browse and navigate"; font-size: 8px * root.s; color: #9fb0d0; horizontal-alignment: right; }
+  Text { x: 4.0px * root.s; y: 228px * root.s; width: 104.0px * root.s; text: "L3"; font-size: 10px * root.s; color: white; horizontal-alignment: right; }
+  Text { x: 4.0px * root.s; y: 241px * root.s; width: 104.0px * root.s; text: "Not used"; font-size: 8px * root.s; color: #9fb0d0; horizontal-alignment: right; }
+  Text { x: 4.0px * root.s; y: 288px * root.s; width: 104.0px * root.s; text: "PS button"; font-size: 10px * root.s; color: white; horizontal-alignment: right; }
+  Text { x: 4.0px * root.s; y: 301px * root.s; width: 104.0px * root.s; text: "Not used"; font-size: 8px * root.s; color: #9fb0d0; horizontal-alignment: right; }
+  Text { x: 392.0px * root.s; y: 18px * root.s; width: 104.0px * root.s; text: "R2"; font-size: 10px * root.s; color: white; horizontal-alignment: left; }
+  Text { x: 392.0px * root.s; y: 31px * root.s; width: 104.0px * root.s; text: "Next category"; font-size: 8px * root.s; color: #9fb0d0; horizontal-alignment: left; }
+  Text { x: 392.0px * root.s; y: 54px * root.s; width: 104.0px * root.s; text: "R1"; font-size: 10px * root.s; color: white; horizontal-alignment: left; }
+  Text { x: 392.0px * root.s; y: 67px * root.s; width: 104.0px * root.s; text: "Next tab / enlarge"; font-size: 8px * root.s; color: #9fb0d0; horizontal-alignment: left; }
+  Text { x: 392.0px * root.s; y: 84px * root.s; width: 104.0px * root.s; text: "Options"; font-size: 10px * root.s; color: white; horizontal-alignment: left; }
+  Text { x: 392.0px * root.s; y: 97px * root.s; width: 104.0px * root.s; text: "Settings"; font-size: 8px * root.s; color: #9fb0d0; horizontal-alignment: left; }
+  Text { x: 392.0px * root.s; y: 114px * root.s; width: 104.0px * root.s; text: "Triangle"; font-size: 10px * root.s; color: white; horizontal-alignment: left; }
+  Text { x: 392.0px * root.s; y: 127px * root.s; width: 104.0px * root.s; text: "Friends"; font-size: 8px * root.s; color: #9fb0d0; horizontal-alignment: left; }
+  Text { x: 392.0px * root.s; y: 144px * root.s; width: 104.0px * root.s; text: "Circle"; font-size: 10px * root.s; color: white; horizontal-alignment: left; }
+  Text { x: 392.0px * root.s; y: 157px * root.s; width: 104.0px * root.s; text: "Back"; font-size: 8px * root.s; color: #9fb0d0; horizontal-alignment: left; }
+  Text { x: 392.0px * root.s; y: 174px * root.s; width: 104.0px * root.s; text: "Cross"; font-size: 10px * root.s; color: white; horizontal-alignment: left; }
+  Text { x: 392.0px * root.s; y: 187px * root.s; width: 104.0px * root.s; text: "Play / select"; font-size: 8px * root.s; color: #9fb0d0; horizontal-alignment: left; }
+  Text { x: 392.0px * root.s; y: 204px * root.s; width: 104.0px * root.s; text: "Square"; font-size: 10px * root.s; color: white; horizontal-alignment: left; }
+  Text { x: 392.0px * root.s; y: 217px * root.s; width: 104.0px * root.s; text: "Achievements"; font-size: 8px * root.s; color: #9fb0d0; horizontal-alignment: left; }
+  Text { x: 392.0px * root.s; y: 244px * root.s; width: 104.0px * root.s; text: "Right stick"; font-size: 10px * root.s; color: white; horizontal-alignment: left; }
+  Text { x: 392.0px * root.s; y: 257px * root.s; width: 104.0px * root.s; text: "Not used"; font-size: 8px * root.s; color: #9fb0d0; horizontal-alignment: left; }
+  Text { x: 392.0px * root.s; y: 280px * root.s; width: 104.0px * root.s; text: "R3"; font-size: 10px * root.s; color: white; horizontal-alignment: left; }
+  Text { x: 392.0px * root.s; y: 293px * root.s; width: 104.0px * root.s; text: "Not used"; font-size: 8px * root.s; color: #9fb0d0; horizontal-alignment: left; }
+  Text { x: 392.0px * root.s; y: 316px * root.s; width: 104.0px * root.s; text: "Touchpad"; font-size: 10px * root.s; color: white; horizontal-alignment: left; }
+  Text { x: 392.0px * root.s; y: 329px * root.s; width: 104.0px * root.s; text: "Not used"; font-size: 8px * root.s; color: #9fb0d0; horizontal-alignment: left; }
+ }
+}
+component KeyDiagram inherits Rectangle {
+ property <float> s: min(self.width / 500px, self.height / 360px);
+ Rectangle { width: 500px * parent.s; height: 360px * parent.s;
+  Image { width: 100%; height: 100%; source: @image-url("../assets/keyboard.svg"); }
+  Text { x: 9.0px * root.s; y: 61px * root.s; width: 43.8px * root.s; text: "Esc"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 9.0px * root.s; y: 80px * root.s; width: 43.8px * root.s; text: "Back"; font-size: 7.5px * root.s; color: #e4ecff; horizontal-alignment: center; }
+  Text { x: 52.8px * root.s; y: 61px * root.s; width: 43.8px * root.s; text: "F11"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 52.8px * root.s; y: 80px * root.s; width: 43.8px * root.s; text: "Screen"; font-size: 7.5px * root.s; color: #e4ecff; horizontal-alignment: center; }
+  Text { x: 9.0px * root.s; y: 102px * root.s; width: 41.9px * root.s; text: "1"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 50.9px * root.s; y: 102px * root.s; width: 41.9px * root.s; text: "2"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 92.8px * root.s; y: 102px * root.s; width: 41.9px * root.s; text: "3"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 134.7px * root.s; y: 102px * root.s; width: 41.9px * root.s; text: "4"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 176.7px * root.s; y: 102px * root.s; width: 41.9px * root.s; text: "5"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 218.6px * root.s; y: 102px * root.s; width: 41.9px * root.s; text: "6"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 260.5px * root.s; y: 102px * root.s; width: 41.9px * root.s; text: "7"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 302.4px * root.s; y: 102px * root.s; width: 41.9px * root.s; text: "8"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 344.3px * root.s; y: 102px * root.s; width: 41.9px * root.s; text: "-"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 344.3px * root.s; y: 121px * root.s; width: 41.9px * root.s; text: "Shrink"; font-size: 7.5px * root.s; color: #e4ecff; horizontal-alignment: center; }
+  Text { x: 386.2px * root.s; y: 102px * root.s; width: 41.9px * root.s; text: "+"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 386.2px * root.s; y: 121px * root.s; width: 41.9px * root.s; text: "Grow"; font-size: 7.5px * root.s; color: #e4ecff; horizontal-alignment: center; }
+  Text { x: 428.1px * root.s; y: 102px * root.s; width: 62.9px * root.s; text: "⌫"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 9.0px * root.s; y: 143px * root.s; width: 54.5px * root.s; text: "Tab"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 9.0px * root.s; y: 162px * root.s; width: 54.5px * root.s; text: "Next"; font-size: 7.5px * root.s; color: #e4ecff; horizontal-alignment: center; }
+  Text { x: 63.5px * root.s; y: 143px * root.s; width: 41.9px * root.s; text: "Q"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 63.5px * root.s; y: 162px * root.s; width: 41.9px * root.s; text: "Tab −"; font-size: 7.5px * root.s; color: #e4ecff; horizontal-alignment: center; }
+  Text { x: 105.4px * root.s; y: 143px * root.s; width: 41.9px * root.s; text: "W"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 147.3px * root.s; y: 143px * root.s; width: 41.9px * root.s; text: "E"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 147.3px * root.s; y: 162px * root.s; width: 41.9px * root.s; text: "Tab +"; font-size: 7.5px * root.s; color: #e4ecff; horizontal-alignment: center; }
+  Text { x: 189.2px * root.s; y: 143px * root.s; width: 41.9px * root.s; text: "R"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 231.1px * root.s; y: 143px * root.s; width: 41.9px * root.s; text: "T"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 231.1px * root.s; y: 162px * root.s; width: 41.9px * root.s; text: "Trophy"; font-size: 7.5px * root.s; color: #e4ecff; horizontal-alignment: center; }
+  Text { x: 273.1px * root.s; y: 143px * root.s; width: 41.9px * root.s; text: "Y"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 315.0px * root.s; y: 143px * root.s; width: 41.9px * root.s; text: "U"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 356.9px * root.s; y: 143px * root.s; width: 41.9px * root.s; text: "["; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 356.9px * root.s; y: 162px * root.s; width: 41.9px * root.s; text: "Cat −"; font-size: 7.5px * root.s; color: #e4ecff; horizontal-alignment: center; }
+  Text { x: 398.8px * root.s; y: 143px * root.s; width: 41.9px * root.s; text: "]"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 398.8px * root.s; y: 162px * root.s; width: 41.9px * root.s; text: "Cat +"; font-size: 7.5px * root.s; color: #e4ecff; horizontal-alignment: center; }
+  Text { x: 9.0px * root.s; y: 184px * root.s; width: 67.1px * root.s; text: "Caps"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 76.1px * root.s; y: 184px * root.s; width: 41.9px * root.s; text: "A"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 118.0px * root.s; y: 184px * root.s; width: 41.9px * root.s; text: "S"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 118.0px * root.s; y: 203px * root.s; width: 41.9px * root.s; text: "Settings"; font-size: 7.5px * root.s; color: #e4ecff; horizontal-alignment: center; }
+  Text { x: 159.9px * root.s; y: 184px * root.s; width: 41.9px * root.s; text: "D"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 201.8px * root.s; y: 184px * root.s; width: 41.9px * root.s; text: "F"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 201.8px * root.s; y: 203px * root.s; width: 41.9px * root.s; text: "Friends"; font-size: 7.5px * root.s; color: #e4ecff; horizontal-alignment: center; }
+  Text { x: 243.7px * root.s; y: 184px * root.s; width: 41.9px * root.s; text: "G"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 285.6px * root.s; y: 184px * root.s; width: 41.9px * root.s; text: "H"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 327.5px * root.s; y: 184px * root.s; width: 41.9px * root.s; text: "J"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 369.5px * root.s; y: 184px * root.s; width: 41.9px * root.s; text: "L"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 369.5px * root.s; y: 203px * root.s; width: 41.9px * root.s; text: "Logo"; font-size: 7.5px * root.s; color: #e4ecff; horizontal-alignment: center; }
+  Text { x: 411.4px * root.s; y: 184px * root.s; width: 79.6px * root.s; text: "Enter"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 411.4px * root.s; y: 203px * root.s; width: 79.6px * root.s; text: "Play"; font-size: 7.5px * root.s; color: #e4ecff; horizontal-alignment: center; }
+  Text { x: 9.0px * root.s; y: 225px * root.s; width: 83.8px * root.s; text: "Shift"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 92.8px * root.s; y: 225px * root.s; width: 41.9px * root.s; text: "Z"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 134.7px * root.s; y: 225px * root.s; width: 41.9px * root.s; text: "X"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 176.7px * root.s; y: 225px * root.s; width: 41.9px * root.s; text: "C"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 176.7px * root.s; y: 244px * root.s; width: 41.9px * root.s; text: "Art"; font-size: 7.5px * root.s; color: #e4ecff; horizontal-alignment: center; }
+  Text { x: 218.6px * root.s; y: 225px * root.s; width: 41.9px * root.s; text: "V"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 260.5px * root.s; y: 225px * root.s; width: 41.9px * root.s; text: "B"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 302.4px * root.s; y: 225px * root.s; width: 41.9px * root.s; text: "N"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 344.3px * root.s; y: 225px * root.s; width: 41.9px * root.s; text: "↑"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 344.3px * root.s; y: 244px * root.s; width: 41.9px * root.s; text: "Up"; font-size: 7.5px * root.s; color: #e4ecff; horizontal-alignment: center; }
+  Text { x: 9.0px * root.s; y: 266px * root.s; width: 68.9px * root.s; text: "Ctrl"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 77.9px * root.s; y: 266px * root.s; width: 68.9px * root.s; text: "Alt"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 353.3px * root.s; y: 266px * root.s; width: 45.9px * root.s; text: "←"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 353.3px * root.s; y: 285px * root.s; width: 45.9px * root.s; text: "Left"; font-size: 7.5px * root.s; color: #e4ecff; horizontal-alignment: center; }
+  Text { x: 399.2px * root.s; y: 266px * root.s; width: 45.9px * root.s; text: "↓"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 399.2px * root.s; y: 285px * root.s; width: 45.9px * root.s; text: "Down"; font-size: 7.5px * root.s; color: #e4ecff; horizontal-alignment: center; }
+  Text { x: 445.1px * root.s; y: 266px * root.s; width: 45.9px * root.s; text: "→"; font-size: 10px * root.s; color: white; horizontal-alignment: center; }
+  Text { x: 445.1px * root.s; y: 285px * root.s; width: 45.9px * root.s; text: "Right"; font-size: 7.5px * root.s; color: #e4ecff; horizontal-alignment: center; }
+ }
+}
 export component App inherits Window {
     title: "CouchPlay";
     preferred-width: 1280px;
@@ -69,6 +180,21 @@ export component App inherits Window {
     in property <string> heading;
     in-out property <string> category: "All games";
     callback select-category(string);
+    callback cycle-category(int);
+    in property <[string]> categories: ["All games"];
+    in property <int> cat-index;
+    in property <image> custom-wall;
+    in property <bool> has-wall;
+    in-out property <bool> editing-home;
+    in-out property <int> edit-target;
+    in-out property <float> clock-x: -1;
+    in-out property <float> clock-y: -1;
+    in-out property <float> date-x: -1;
+    in-out property <float> date-y: -1;
+    callback home-save();
+    callback home-cancel();
+    callback home-reset();
+    callback home-nudge(int, int);
     in property <string> detail;
     in property <string> clock;
     in property <image> wall-a;
@@ -136,12 +262,23 @@ export component App inherits Window {
         opacity: show-a ? 1 : 0; animate opacity { duration: speed * 2.5; } }
     Image { x: -parent.width * 0.025 * drift; y: -parent.height * 0.025 * drift; width: parent.width * (1 + 0.05 * drift); height: parent.height * (1 + 0.05 * drift); source: wall-b; image-fit: cover;
         opacity: show-a ? 0 : 1; animate opacity { duration: speed * 2.5; } }
+    if has-wall: Image { width: 100%; height: 100%; source: custom-wall; image-fit: cover; }
     Rectangle { background: @linear-gradient(180deg, #05070d99 0%, #05070d00 30%, #05070d22 65%, #05070df0 100%); opacity: dim; }
 
     keys := FocusScope {
         key-pressed(e) => {
             if (signing-in) { return reject; }
             if (e.text == Key.F11) { root.toggle-full(); }
+            else if (editing-home) {
+                if (e.text == Key.LeftArrow) { root.home-nudge(-1, 0); }
+                else if (e.text == Key.RightArrow) { root.home-nudge(1, 0); }
+                else if (e.text == Key.UpArrow) { root.home-nudge(0, -1); }
+                else if (e.text == Key.DownArrow) { root.home-nudge(0, 1); }
+                else if (e.text == Key.Tab) { root.edit-target = 1 - root.edit-target; }
+                else if (e.text == Key.Return) { root.home-save(); }
+                else if (e.text == Key.Escape) { root.home-cancel(); }
+                else { return reject; }
+            }
             else if (editor > 0) {
                 if (e.text == Key.LeftArrow) { root.ed-step(-1, 0); }
                 else if (e.text == Key.RightArrow) { root.ed-step(1, 0); }
@@ -177,6 +314,8 @@ export component App inherits Window {
             else if (e.text == "c") { root.edit-cover(); }
             else if (e.text == "f") { root.open-panel(1); }
             else if (e.text == "t") { root.open-panel(2); }
+            else if (e.text == "[") { root.cycle-category(-1); }
+            else if (e.text == "]") { root.cycle-category(1); }
             else if (e.text == Key.LeftArrow) { root.move(-1); }
             else if (e.text == Key.RightArrow) { root.move(1); }
             else if (e.text == Key.Return) { root.launch(); }
@@ -264,18 +403,15 @@ export component App inherits Window {
             }
             Text { text: user; color: white; font-size: 16px; vertical-alignment: center; }
         }
-        VerticalLayout { x: 32px; y: parent.height - 140px; spacing: 4px;
-            Text { text: clock; color: white; font-size: 25px; }
-            Text { text: date; font-size: 14px; color: #c5cbda; }
-        }
-        HorizontalLayout { x: 120px; y: 70px; height: 30px; spacing: 10px;
-            for c[i] in ["All games", "Steam", "itch.io", "Linux", "Non-Steam"]: Rectangle {
-                width: 90px; height: 28px; border-radius: 14px; background: c == root.category ? #ffffff20 : #ffffff0b;
-                Text { text: c; color: white; font-size: 12px; }
+        Flickable { x: 120px; y: 70px; width: parent.width - 140px; height: 30px; interactive: false;
+            for c[i] in root.categories: Rectangle {
+                x: (i - max(0, root.cat-index - 4)) * 118px; width: 110px; height: 28px; border-radius: 14px;
+                background: i == root.cat-index ? #ffffff33 : #00000055;
+                Text { width: 100%; height: 100%; text: c; color: white; font-size: 12px; overflow: elide;
+                    horizontal-alignment: center; vertical-alignment: center; }
                 TouchArea { clicked => { root.select-category(c); keys.focus(); } }
             }
         }
-
         for t[i] in root.tiles: Rectangle {
             property <bool> on: i == root.selected;
             x: left + (i - root.selected) * (cw + gap * k) + (i > root.selected ? bw - cw : 0px);
@@ -362,24 +498,15 @@ export component App inherits Window {
                 Rectangle { x: 0; y: 10px; width: 3px; height: 26px; background: i == root.tab ? accent : transparent; }
                 TouchArea { clicked => { root.pick-tab(i); keys.focus(); } }
             }
-            if root.tab == 3: HorizontalLayout {
-                x: 320px; y: 330px; width: root.width - 384px; height: root.height - 390px; spacing: 18px;
-                Rectangle {
-                    width: (parent.width - 18px) / 2; height: parent.height; border-radius: 14px;
-                    background: #ffffff0b; border-width: 1px; border-color: #ffffff20;
-                    Text { x: 20px; y: 16px; text: "CONTROLLER"; color: white; font-size: 15px; font-weight: 600; }
-                    Text { x: 20px; y: 54px; text: "       Y  — Friends\n  X — Achievements     B — Back\n       A — Select / Play\n\nD-pad / Left stick — Navigate\nStart — Settings\nLB / RB — Switch settings tabs"; color: #d5dbea; font-size: 15px; }
-                    Text { x: 20px; y: parent.height - 40px; text: "Xbox-style layout • South button confirms"; color: #929db4; font-size: 11px; }
-                }
-                Rectangle {
-                    width: (parent.width - 18px) / 2; height: parent.height; border-radius: 14px;
-                    background: #ffffff0b; border-width: 1px; border-color: #ffffff20;
-                    Text { x: 20px; y: 16px; text: "KEYBOARD"; color: white; font-size: 15px; font-weight: 600; }
-                    Text { x: 20px; y: 54px; text: "← / → — Previous / next game\nEnter — Launch / Select\nEsc — Back / Close panel\nF11 — Toggle fullscreen\nS — Settings\nF — Friends\nT — Achievements\nC — Edit game artwork\nQ / E — Previous / next tab"; color: #d5dbea; font-size: 15px; }
-                }
+            if root.tab == 3: Rectangle {
+                x: 300px; y: 180px; width: root.width - 320px; height: root.height - 196px;
+                PadDiagram { x: 0; width: parent.width / 2 - 10px; height: 100%; }
+                Rectangle { x: parent.width / 2; width: 1px; height: 100%; background: #ffffff33; }
+                KeyDiagram { x: parent.width / 2 + 10px; width: parent.width / 2 - 10px; height: 100%; }
             }
             for r[i] in root.rows: Rectangle {
-                x: 320px; y: 116px + i * min(60px, (root.height - 150px) / 8);
+                x: 320px; y: 116px + (i - max(0, root.cursor - 7)) * min(60px, (root.height - 150px) / 8);
+                visible: i >= root.cursor - 7 && self.y < root.height - 40px;
                 width: root.width - 384px; height: min(54px, (root.height - 150px) / 8 - 4px);
                 border-radius: 8px;
                 background: i == root.cursor ? #ffffff17 : transparent;
@@ -390,6 +517,8 @@ export component App inherits Window {
                     text: r.kind == 3 ? "›" : r.kind == 0 ? "‹   " + r.value + "   ›" : r.value;
                     color: #d5dbea; font-size: 16px; }
                 TouchArea { clicked => { root.change(i, 2); keys.focus(); } }
+                if r.label == "Upload app logo": Image { x: parent.width - 110px; y: 6px; width: 56px;
+                    height: parent.height - 12px; source: logo; image-fit: contain; }
                 if r.kind == 1: Rectangle { x: parent.width - 64px; y: (parent.height - 24px) / 2;
                     width: 44px; height: 24px; border-radius: 12px; background: r.value == "On" ? #2f7cf6 : #4a5268;
                     Rectangle { x: r.value == "On" ? 22px : 2px; y: 2px; width: 20px; height: 20px;
@@ -532,6 +661,43 @@ export component App inherits Window {
                 TouchArea { clicked => { root.ed-pick-logo(i); keys.focus(); } }
             }
         }
+    }
+
+    if editor == 0: Rectangle { width: 0; height: 0; }
+    if (!signing-in && !in-settings) || preview || editing-home: Rectangle {
+        width: clock-text.preferred-width + 8px; height: clock-text.preferred-height;
+        x: clock-x < 0 ? 6px : clock-x * (root.width - self.width);
+        y: clock-y < 0 ? root.height - self.height - 22px : clock-y * (root.height - self.height);
+        border-width: editing-home ? 1px : 0px; border-color: edit-target == 0 ? accent : #ffffff55;
+        clock-text := Text { text: clock; color: white; font-size: 22px; }
+        if editing-home: TouchArea {
+            pointer-event(e) => { edit-target = 0; }
+            moved => {
+                clock-x = max(0, min(1, (parent.x + self.mouse-x - self.pressed-x) / (root.width - parent.width)));
+                clock-y = max(0, min(1, (parent.y + self.mouse-y - self.pressed-y) / (root.height - parent.height)));
+            }
+        }
+    }
+    if (!signing-in && !in-settings) || preview || editing-home: Rectangle {
+        width: date-text.preferred-width + 8px; height: date-text.preferred-height;
+        x: date-x < 0 ? 6px : date-x * (root.width - self.width);
+        y: date-y < 0 ? root.height - self.height - 3px : date-y * (root.height - self.height);
+        border-width: editing-home ? 1px : 0px; border-color: edit-target == 1 ? accent : #ffffff55;
+        date-text := Text { text: date; color: white; font-size: 13px; }
+        if editing-home: TouchArea {
+            pointer-event(e) => { edit-target = 1; }
+            moved => {
+                date-x = max(0, min(1, (parent.x + self.mouse-x - self.pressed-x) / (root.width - parent.width)));
+                date-y = max(0, min(1, (parent.y + self.mouse-y - self.pressed-y) / (root.height - parent.height)));
+            }
+        }
+    }
+    if editing-home: HorizontalLayout { x: (root.width - self.preferred-width) / 2; y: 110px; height: 36px;
+        width: self.preferred-width; spacing: 10px;
+        Text { text: "Drag the clock or date"; color: white; vertical-alignment: center; }
+        Button { text: "Save"; clicked => { root.home-save(); keys.focus(); } }
+        Button { text: "Default"; clicked => { root.home-reset(); keys.focus(); } }
+        Button { text: "Cancel"; clicked => { root.home-cancel(); keys.focus(); } }
     }
 
     // Start-up screen.
